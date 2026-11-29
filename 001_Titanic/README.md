@@ -139,3 +139,36 @@ CVで選んだDecisionTreeClassifier(max_depth=7, random_state=42)をmain.pyへ�
 submissions/exp003.csvはPassengerId、Survivedの2列です。418行、欠損なし、乗客IDの順序一致、予測が0/1のみであることを検証済みです。生存予測143人、死亡予測275人でした。提出CSVはGit管理対象外です。Kaggleへのアップロードはユーザーが手動で行います。
 
 状態はready_to_submit、公開スコアは未記入です。CV平均学習88.2433%、平均検証82.7148%と標準偏差は従来のまま保持します。main.pyの単一分割評価（学習88.48%、検証76.54%）はCV評価と異なるため、台帳のCV結果へ上書きしません。タグtitanic-exp003は提出用モデルのコミットを指し、そのSHAは後続の台帳更新コミットで記録します。冒頭のベースライン説明と結果はExp001の履歴です。
+
+
+## Exp005：実験処理の共通化とcriterion比較
+
+experiment_runner.pyのrun_experiment(fixed_parameters, search_parameters, output_prefix)が、データ準備、探索値の直積、同じStratified 5-Fold、Fold学習側だけの中央値補完、新規モデルの学習、集計、CSV・画像保存を担当します。experiment_criterion.pyはExp005の設定のみを指定します。探索値の先頭を同率時に優先するため、giniを最初に配置します。既存実験のコードは移行・変更していません。
+
+```powershell
+cd D:\working\kaggle\001_Titanic
+.\.venv\Scripts\python.exe models/DecisionTree/experiment_criterion.py
+```
+
+2026-11-29に固定max_depth=7、min_samples_leaf=7、random_state=42で、criterionのgini、entropy、log_lossを比較しました。全891件、5分割、標準偏差ddof=0、計15回の学習です。
+
+| criterion | 平均学習 | 平均検証 | 検証標準偏差 | 平均ノード数 | 平均葉数 |
+|---|---:|---:|---:|---:|---:|
+| gini | 0.859144 | 0.836125 | 0.027463 | 71.4 | 36.2 |
+| entropy | 0.851851 | 0.813671 | 0.019766 | 67.0 | 34.0 |
+| log_loss | 0.851851 | 0.813671 | 0.019766 | 67.0 | 34.0 |
+
+共通処理の回帰検証ではginiの1条件をexp005_regression_exp004という別の出力接頭辞で実行し、Exp004の上記3指標を再現、既存詳細CSVのFold単位の正解率・木の複雑さも一致しました。元のExp004成果物は上書きしていません。再現する場合はDecisionTreeフォルダーから次のように呼び出せます。
+
+```python
+from experiment_runner import run_experiment
+run_experiment(
+    {"max_depth": 7, "min_samples_leaf": 7, "random_state": 42},
+    {"criterion": ["gini"]},
+    "exp005_regression_exp004",
+)
+```
+
+analysisにexp005_criterion_details.csv（15行）、exp005_criterion_summary.csv（3行）、exp005_criterion_accuracy.png、exp005_criterion_folds.png、exp005_criterion_boxplot.pngを保存します。すべてGit管理対象外です。正解率グラフには平均±標準偏差の帯を示しますが、これは信頼区間ではありません。
+
+最良条件はginiで、Exp004と同じ結果です。entropyとlog_lossは各Foldでも同じ結果で、giniより平均検証正解率が約2.25ポイント低く、criterion変更による改善は確認できませんでした。標準偏差は小さくなりましたが、それだけで良い条件とは判断できません。同じCVを繰り返し条件選択に用いており、未知データへの汎化性能は未確定です。最良設定の採用判断は保留し、main.pyは変更せず、提出CSV生成・Kaggle提出・mainへのマージは行いません。
