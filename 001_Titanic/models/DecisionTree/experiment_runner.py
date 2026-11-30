@@ -13,8 +13,25 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.tree import DecisionTreeClassifier
 
 
-def run_experiment(fixed_parameters, search_parameters, output_prefix):
-    """探索値の記載順を同率時の優先順とし、結果と最良行を返す。"""
+def rank_conditions(summary, preferred_parameters=None):
+    """平均検証正解率を主指標に並べる。既定では従来の記載順を維持。"""
+    if preferred_parameters is None:
+        return summary.sort_values("mean_validation_accuracy", ascending=False, kind="stable")
+    ranked = summary.copy()
+    # 完全に同率のときだけ既存条件を優先し、次に平均ノード数を比較する。
+    # 同率判定は丸め前の値を使う。最後まで同じなら元の記載順を維持する。
+    ranked["_preferred"] = True
+    for name, value in preferred_parameters.items():
+        ranked["_preferred"] &= ranked[name].eq(value)
+    return ranked.sort_values(
+        ["mean_validation_accuracy", "_preferred", "mean_node_count"],
+        ascending=[False, False, True], kind="stable",
+    ).drop(columns="_preferred")
+
+
+def run_experiment(fixed_parameters, search_parameters, output_prefix,
+                   *, make_plots=True, preferred_parameters=None):
+    """共通CVを実行。追加オプションを省略したExp005の動作は維持する。"""
     # 固定値と探索値を混同しないよう、同じパラメータの重複指定は拒否する。
     if set(fixed_parameters) & set(search_parameters):
         raise ValueError("固定パラメータと探索パラメータは重複させないでください。")
@@ -90,8 +107,7 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix):
 
     details = pd.DataFrame(records)
     summary = pd.DataFrame(summaries)
-    # idxmaxは最初の最大値を返す。探索候補の順番が同率時の優先順となる。
-    best_index = summary["mean_validation_accuracy"].idxmax()
+    best_index = rank_conditions(summary, preferred_parameters).index[0]
     best = summary.loc[best_index].copy()
     print(details.to_string(index=False, float_format=lambda value: f"{value:.6f}"))
     print("\n集計結果（標準偏差ddof=0）:")
@@ -102,6 +118,11 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix):
     output_dir.mkdir(exist_ok=True)
     details.to_csv(output_dir / f"{output_prefix}_details.csv", index=False)
     summary.to_csv(output_dir / f"{output_prefix}_summary.csv", index=False)
+
+    # 多条件探索では折れ線等が読みにくいため、省略して専用図を作れる。
+    if not make_plots:
+        print(f"保存先: {output_dir}")
+        return details, summary, best
 
     # すべて同じカテゴリ軸で表示し、比較する条件を明示する。
     positions = list(range(len(summary)))
