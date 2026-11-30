@@ -207,3 +207,11 @@ analysis/exp006_grid_search_接頭辞でdetails.csv、summary.csv、top10.csv、
 | 8 | 3 | 0.879910 | 0.832760 | 0.007696 | 0.047150 | 110.6 | 55.8 | -0.003365 |
 | 12 | 7 | 0.868126 | 0.832747 | 0.028637 | 0.035378 | 110.2 | 55.6 | -0.003377 |
 | 9 | 5 | 0.875138 | 0.831668 | 0.017210 | 0.043470 | 108.2 | 54.6 | -0.004457 |
+
+## Exp006の提出準備
+
+現在のmodels/DecisionTree/main.pyはDecisionTreeClassifier(max_depth=8, min_samples_leaf=7, criterion="gini", random_state=42)を使用します。特徴量・前処理はExp004と同一で、提出予測ではtrain.csv全891件の中央値で補完し、全891件で再学習します。
+
+出力はsubmissions/exp006.csvです。新規作成専用のmode="x"を維持し、既存CSVは上書きしません。418行・PassengerIdとSurvivedの2列・欠損なし・test.csvとID順序一致・予測0/1のみを検証しました。生存143人、死亡275人。Exp004から14件変更（死亡→生存4件、生存→死亡10件）です。
+
+台帳の状態はready_to_submit、Kaggleスコアは空欄です。CV平均学習0.865881・平均検証0.840613・標準偏差0.021600は維持します。main.pyの単一分割評価（学習86.52%、検証78.21%）とは区別します。titanic-exp006は提出用モデルのコミットを指します。CSVはGit管理対象外、Kaggleアップロードはユーザーが手動で行います。mainへはマージしません。

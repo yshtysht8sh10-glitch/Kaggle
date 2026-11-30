@@ -51,11 +51,12 @@ X_valid = X_valid.fillna(train_medians)
 
 # 6. 決定木を学習する。
 # fitは特徴量と正解の組から、生存・死亡を分けるルールを学ぶ処理。
-# Exp003の交差検証で選んだ最大深さ7を採用し、過度に細かい分岐を制限する。
+# Exp006の同時探索で選んだ最大深さ8・葉の最小人数7を採用する。
 # random_state=42で再現性を保ち、その他のパラメータはデフォルト値を使う。
 model = DecisionTreeClassifier(
-    max_depth=7,
+    max_depth=8,
     min_samples_leaf=7,
+    criterion="gini",
     random_state=42
 )
 model.fit(X_train, y_train)
@@ -94,10 +95,10 @@ test_predictions = model.predict(X_test)
 submission = pd.DataFrame(
     {"PassengerId": test["PassengerId"], "Survived": test_predictions}
 )
-# Exp003の提出用として保存する。既存の提出ファイルは上書きしない。
+# Exp006の提出用として保存する。既存の提出ファイルは上書きしない。
 submission_dir = model_dir / "submissions"
 submission_dir.mkdir(exist_ok=True)
-submission_path = submission_dir / "exp004.csv"
+submission_path = submission_dir / "exp006.csv"
 # mode="x"は新規作成専用。再実行で既存CSVを誤って上書きするのを防ぐ。
 submission.to_csv(submission_path, index=False, mode="x")
 print(f"提出用CSV: {submission_path}")
