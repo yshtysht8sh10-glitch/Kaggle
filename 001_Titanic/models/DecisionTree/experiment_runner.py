@@ -2,6 +2,7 @@
 
 from itertools import product
 from pathlib import Path
+from time import perf_counter
 
 import matplotlib
 
@@ -30,7 +31,7 @@ def rank_conditions(summary, preferred_parameters=None):
 
 
 def run_experiment(fixed_parameters, search_parameters, output_prefix,
-                   *, make_plots=True, preferred_parameters=None):
+                   *, make_plots=True, preferred_parameters=None, feature_sets=None):
     """共通CVを実行。追加オプションを省略したExp005の動作は維持する。"""
     # 固定値と探索値を混同しないよう、同じパラメータの重複指定は拒否する。
     if set(fixed_parameters) & set(search_parameters):
@@ -57,13 +58,25 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix,
     names = list(search_parameters)
     # productは探索値の直積。将来2項目以上を探索する場合にも対応する。
     combinations = list(product(*(search_parameters[name] for name in names)))
+    if feature_sets is not None:
+        # 特徴量比較時はハイパーパラメータを固定し、同じCVループを再利用する。
+        from feature_engineering import prepare_fold
+        if len(combinations) != 1:
+            raise ValueError("特徴量比較ではハイパーパラメータを1条件に固定してください。")
+        fixed_parameters = {**fixed_parameters, **dict(zip(names, combinations[0]))}
+        combinations = [(label,) for label in feature_sets]
+    importance_records = []
     records = []
     summaries = []
     labels = []
     for condition, values in enumerate(combinations, start=1):
         parameters = dict(fixed_parameters)
-        parameters.update(zip(names, values))
-        labels.append(", ".join(f"{name}={value}" for name, value in zip(names, values)))
+        if feature_sets is None:
+            parameters.update(zip(names, values))
+        additions = feature_sets[values[0]] if feature_sets is not None else None
+        condition_started = perf_counter()
+        labels.append((str(values[0]) + (" (baseline)" if values[0] == "A" else "")) if feature_sets is not None else
+                      ", ".join(f"{name}={value}" for name, value in zip(names, values)))
         fold_records = []
         for fold, (train_indices, valid_indices) in enumerate(splits, start=1):
             X_train = X.iloc[train_indices].copy()
@@ -75,6 +88,10 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix,
             medians = X_train.median()
             X_train = X_train.fillna(medians)
             X_valid = X_valid.fillna(medians)
+            if feature_sets is not None:
+                X_train, X_valid = prepare_fold(
+                    train.iloc[train_indices], train.iloc[valid_indices], additions
+                )
             # 前Foldの学習結果を持ち越さず、毎回新しいモデルをfitする。
             model = DecisionTreeClassifier(**parameters)
             model.fit(X_train, y_train)
@@ -87,6 +104,11 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix,
                 "actual_depth": model.get_depth(),
                 "node_count": model.tree_.node_count, "leaf_count": model.get_n_leaves(),
             }
+            if feature_sets is not None:
+                record.update(feature_set=values[0], feature_count=X_train.shape[1])
+                for feature, importance in zip(X_train.columns, model.feature_importances_):
+                    importance_records.append({"feature_set": values[0], "fold": fold,
+                                               "feature": feature, "importance": importance})
             records.append(record)
             fold_records.append(record)
 
@@ -105,9 +127,28 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix,
             "mean_leaf_count": folds["leaf_count"].mean(),
         })
 
+        if feature_sets is not None:
+            summaries[-1].update(
+                feature_set=values[0], features=", ".join(["Pclass", "Sex", "Age", "SibSp", "Parch", "Fare"] + additions),
+                added_feature_count=len(additions),
+                min_feature_count=folds["feature_count"].min(),
+                max_feature_count=folds["feature_count"].max(),
+                mean_feature_count=folds["feature_count"].mean(),
+                mean_actual_depth=folds["actual_depth"].mean(),
+                elapsed_seconds=perf_counter() - condition_started,
+            )
+
     details = pd.DataFrame(records)
     summary = pd.DataFrame(summaries)
-    best_index = rank_conditions(summary, preferred_parameters).index[0]
+    if feature_sets is not None:
+        summary["_baseline"] = summary["feature_set"].eq("A")
+        best_index = summary.sort_values(
+            ["mean_validation_accuracy", "_baseline", "added_feature_count", "mean_node_count"],
+            ascending=[False, False, True, True], kind="stable",
+        ).index[0]
+        summary = summary.drop(columns="_baseline")
+    else:
+        best_index = rank_conditions(summary, preferred_parameters).index[0]
     best = summary.loc[best_index].copy()
     print(details.to_string(index=False, float_format=lambda value: f"{value:.6f}"))
     print("\n集計結果（標準偏差ddof=0）:")
@@ -118,6 +159,10 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix,
     output_dir.mkdir(exist_ok=True)
     details.to_csv(output_dir / f"{output_prefix}_details.csv", index=False)
     summary.to_csv(output_dir / f"{output_prefix}_summary.csv", index=False)
+    if feature_sets is not None:
+        pd.DataFrame(importance_records).to_csv(
+            output_dir / f"{output_prefix}_importance_details.csv", index=False
+        )
 
     # 多条件探索では折れ線等が読みにくいため、省略して専用図を作れる。
     if not make_plots:
@@ -129,6 +174,9 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix,
     fig, ax = plt.subplots(figsize=(11, 6))
     ax.plot(positions, summary["mean_train_accuracy"], marker="o", label="Mean training")
     ax.plot(positions, summary["mean_validation_accuracy"], marker="o", label="Mean validation")
+    if feature_sets is not None:
+        baseline_accuracy = summary.loc[summary["feature_set"] == "A", "mean_validation_accuracy"].iloc[0]
+        ax.axhline(baseline_accuracy, linestyle="--", color="black", label="A baseline")
     ax.fill_between(positions,
                     summary["mean_validation_accuracy"] - summary["std_validation_accuracy"],
                     summary["mean_validation_accuracy"] + summary["std_validation_accuracy"],
