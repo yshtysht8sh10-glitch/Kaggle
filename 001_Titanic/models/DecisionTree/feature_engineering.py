@@ -12,6 +12,22 @@ FEATURE_SETS = {
     "F": ["FamilySize", "IsAlone", "Title", "FarePerPerson"],
 }
 
+# Exp008の境界は全Fold共通の事前定義。CVスコアを見て調整しない。
+FAMILY_GROUPS = ["Alone", "SmallFamily", "LargeFamily"]
+
+
+def create_family_bins(data):
+    """家族人数だけから固定区分を作る。正解や生存率は使用しない。"""
+    size = data["SibSp"] + data["Parch"] + 1
+    group = pd.Series("Unknown", index=data.index, dtype="string")
+    group.loc[size == 1] = "Alone"
+    group.loc[size.between(2, 4)] = "SmallFamily"
+    group.loc[size >= 5] = "LargeFamily"
+    small = size.between(2, 4).astype(float)
+    # 不明な家族人数を「小家族ではない」と決めつけず、Fold中央値で補完する。
+    small.loc[size.isna() | (size < 1)] = float("nan")
+    return pd.DataFrame({"FamilySize": size, "IsSmallFamily": small, "FamilyGroup": group})
+
 
 def create_features(data):
     """行ごとの情報のみから作る。Survivedや生存率は参照しない。"""
@@ -38,11 +54,24 @@ def prepare_fold(train_data, valid_data, additions):
     """学習側だけで中央値とOHEカテゴリをfitし、検証側へ適用する。"""
     train = create_features(train_data)
     valid = create_features(valid_data)
-    numeric = BASE_FEATURES + [name for name in additions if name != "Title"]
+    if "IsSmallFamily" in additions or "FamilyGroup" in additions:
+        # Exp007までの生成処理と列順は変えず、新しい条件でのみ区分を作る。
+        for frame, raw in [(train, train_data), (valid, valid_data)]:
+            binned = create_family_bins(raw)
+            frame["IsSmallFamily"] = binned["IsSmallFamily"]
+            frame["FamilyGroup"] = binned["FamilyGroup"]
+    numeric = BASE_FEATURES + [name for name in additions if name not in ["Title", "FamilyGroup"]]
     # 内部計算したFamilySize等を、指定されていない条件の入力に混ぜない。
     medians = train[numeric].median()
     X_train = train[numeric].fillna(medians)
     X_valid = valid[numeric].fillna(medians)
+    if "FamilyGroup" in additions:
+        # 固定3カテゴリのOne-Hot表現なのでfit自体が不要。順序の大小を与えず、
+        # 学習側にカテゴリが出現しなくても同じ3列を必ず作る。
+        # 欠損・異常な家族人数のUnknownは3列とも0（実データには該当なし）。
+        for group in FAMILY_GROUPS:
+            X_train[f"FamilyGroup_{group}"] = train["FamilyGroup"].eq(group).astype(float)
+            X_valid[f"FamilyGroup_{group}"] = valid["FamilyGroup"].eq(group).astype(float)
     if "Title" in additions:
         # 順序のないカテゴリを0/1の列に変換する。検証側の未知カテゴリは全0。
         encoder = OneHotEncoder(handle_unknown="ignore", sparse_output=False)

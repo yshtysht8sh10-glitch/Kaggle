@@ -31,7 +31,8 @@ def rank_conditions(summary, preferred_parameters=None):
 
 
 def run_experiment(fixed_parameters, search_parameters, output_prefix,
-                   *, make_plots=True, preferred_parameters=None, feature_sets=None):
+                   *, make_plots=True, preferred_parameters=None, feature_sets=None,
+                   fold_callback=None):
     """共通CVを実行。追加オプションを省略したExp005の動作は維持する。"""
     # 固定値と探索値を混同しないよう、同じパラメータの重複指定は拒否する。
     if set(fixed_parameters) & set(search_parameters):
@@ -95,6 +96,10 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix,
             # 前Foldの学習結果を持ち越さず、毎回新しいモデルをfitする。
             model = DecisionTreeClassifier(**parameters)
             model.fit(X_train, y_train)
+            # 任意の追加分析へ、実際に評価する学習済み木を渡す。
+            # これにより木構造を見るための追加学習は不要。省略時の挙動は不変。
+            if fold_callback is not None:
+                fold_callback(labels[-1].split()[0], fold, model, X_train.columns.tolist())
             record = {
                 "condition": condition, **parameters, "fold": fold,
                 "train_count": len(X_train), "validation_count": len(X_valid),
