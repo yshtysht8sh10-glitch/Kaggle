@@ -30,6 +30,30 @@ def rank_conditions(summary, preferred_parameters=None):
     ).drop(columns="_preferred")
 
 
+def load_cv_data():
+    """既存6特徴量と同じ5分割を返す。test.csvは読まない。"""
+    project_dir = Path(__file__).resolve().parents[2]
+    train = pd.read_csv(project_dir / "data" / "train.csv")
+    # 特徴量は予測の入力、Survivedは正解（死亡0、生存1）を表す。
+    features = ["Pclass", "Sex", "Age", "SibSp", "Parch", "Fare"]
+    X = train[features].copy()
+    y = train["Survived"]
+    # 固定の対応表なので全体へ適用できる。統計量はここでは算出しない。
+    X["Sex"] = X["Sex"].map({"male": 0, "female": 1})
+
+    # 生存・死亡の割合を各区画で可能な限りそろえ、全員を1回ずつ検証する。
+    # 同じ分割を全条件で使い、条件以外の違いによる評価の変動を避ける。
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    splits = list(cv.split(X, y))
+    return train, X, y, splits
+
+
+def prepare_numeric_fold(X_train, X_valid):
+    """学習側の中央値だけで両データを補完し、列順も維持する。"""
+    medians = X_train.median()
+    return X_train.fillna(medians), X_valid.fillna(medians)
+
+
 def run_experiment(fixed_parameters, search_parameters, output_prefix,
                    *, make_plots=True, preferred_parameters=None, feature_sets=None,
                    fold_callback=None):
@@ -44,18 +68,7 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix,
         raise ValueError("output_prefixにはフォルダーを含めないでください。")
 
     project_dir = Path(__file__).resolve().parents[2]
-    train = pd.read_csv(project_dir / "data" / "train.csv")
-    # 特徴量は予測の入力、Survivedは正解（死亡0、生存1）を表す。
-    features = ["Pclass", "Sex", "Age", "SibSp", "Parch", "Fare"]
-    X = train[features].copy()
-    y = train["Survived"]
-    # 固定の対応表なので全体へ適用できる。統計量はここでは算出しない。
-    X["Sex"] = X["Sex"].map({"male": 0, "female": 1})
-
-    # 生存・死亡の割合を各区画で可能な限りそろえ、全員を1回ずつ検証する。
-    # 同じ分割を全条件で使い、条件以外の違いによる評価の変動を避ける。
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    splits = list(cv.split(X, y))
+    train, X, y, splits = load_cv_data()
     names = list(search_parameters)
     # productは探索値の直積。将来2項目以上を探索する場合にも対応する。
     combinations = list(product(*(search_parameters[name] for name in names)))
@@ -86,9 +99,7 @@ def run_experiment(fixed_parameters, search_parameters, output_prefix,
             y_valid = y.iloc[valid_indices]
             # 各Foldの学習側だけで中央値を算出し、検証側にも同じ値を使う。
             # 全データから算出すると、検証情報が学習へ漏れてしまう。
-            medians = X_train.median()
-            X_train = X_train.fillna(medians)
-            X_valid = X_valid.fillna(medians)
+            X_train, X_valid = prepare_numeric_fold(X_train, X_valid)
             if feature_sets is not None:
                 X_train, X_valid = prepare_fold(
                     train.iloc[train_indices], train.iloc[valid_indices], additions

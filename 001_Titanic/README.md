@@ -414,3 +414,98 @@ analysis内に以下を保存します（すべてGit管理対象外）。
 - exp008_family_binning_timing.txt、exp008_family_binning_execution.txt、exp008_regression_verification.txt、exp008_regression_exp005/006/007_*（回帰検証用の別出力）
 
 既存実験のコード（拡張した共通処理を除く）・元データ・成果物・提出CSV・タグを保持し、main.py変更、提出CSV生成、Kaggle提出、mainマージ、パラメータや境界の再探索、RandomForest実装は行いません。
+
+
+## Exp009：RandomForest Baseline（2026-12-04）
+
+### 目的・本人の判断・構成
+
+Exp007/008の追加特徴量は本人の判断で不採用・提出見送りとし、履歴は保持します。Exp008から分岐し、新設models/RandomForestにmain.py（基本学習・単一分割評価）とexperiment_baseline.py（同一5分割での比較・内部分析）を配置しました。性能比較基準は親実験Exp008ではなくExp006の最良DecisionTreeです。元のDecisionTree/main.pyは変更しません。
+
+```powershell
+cd D:\working\kaggle\001_Titanic
+.\.venv\Scripts\python.exe models/RandomForest/main.py
+.\.venv\Scripts\python.exe models/RandomForest/experiment_baseline.py
+```
+
+main.pyは学習の流れを順番に読める構成で、同じ6列・性別数値化・学習側中央値・80/20分割を使います。学習0.978933、検証0.804469を確認しましたが、この単一分割評価と下のCV平均を混同しません。どちらもtest.csvを読み込まず、提出CSVは生成しません。
+
+既存runnerからモデル非依存の読み込み・同じFold生成をload_cv_data()、学習側中央値補完をprepare_numeric_fold()へ小さく切り出し、RFと旧実験で再利用します。旧runnerの出力先参照抜けを互換性検証で検出し修正後、Exp005〜008の全結果を再照合しました。特徴量はPclass、Sex、Age、SibSp、Parch、Fareのみで、Survivedを入力や特徴量生成に使いません。
+
+### 設定・評価方法
+
+DecisionTreeClassifier(max_depth=8, min_samples_leaf=7, criterion="gini", random_state=42)とRandomForestClassifier(random_state=42)を比較します。RFはrandom_state以外を指定しません。scikit-learn 1.6.1、Python 3.12.10を使用し、全get_params()をanalysis/exp009_randomforest_baseline_parameters.jsonへ保存しました。想定デフォルトとの相違は0件です。
+
+RFの主設定：n_estimators=100、criterion=gini、max_depth=None、min_samples_split=2、min_samples_leaf=1、max_features=sqrt、bootstrap=True、max_samples=None、oob_score=False、n_jobs=None。その他の設定もJSONに保存しています。パラメータ探索・OOB追加学習はしていません。
+
+全891件、StratifiedKFold(n_splits=5, shuffle=True, random_state=42)、既存と同じ5分割です。同一Fold内で同じ補完済みデータを両モデルに渡し、各Foldで新規モデルをcloneしてfitします。中央値は当該Foldの学習側のみから算出します。モデルfitはDecisionTree5回+RF5回=10回、RF内部の木は500本です。確率平均検証や可視化は学習済みモデルを再利用します。
+
+### CV比較
+
+数値は割合、SDはddof=0。時間は1Fold平均の秒です。
+
+| モデル | 平均学習 | 平均検証 | SD | 検証最小 | 検証最大 | 学習−検証 | DT比 | fit秒 | 検証predict秒 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| DecisionTree | 0.865881 | 0.840613 | 0.021600 | 0.814607 | 0.865169 | 0.025269 | +0.000000 | 0.001591 | 0.000369 |
+| RandomForest | 0.981200 | 0.826025 | 0.018913 | 0.803371 | 0.848315 | 0.155176 | -0.014588 | 0.082557 | 0.004101 |
+
+| Fold | DecisionTree | RandomForest | RF−DT（ポイント） |
+|---|---:|---:|---:|
+| 1 | 85.474860% | 83.798883% | -1.6760 |
+| 2 | 86.516854% | 83.707865% | -2.8090 |
+| 3 | 81.460674% | 80.337079% | -1.1236 |
+| 4 | 81.460674% | 80.337079% | -1.1236 |
+| 5 | 85.393258% | 84.831461% | -0.5618 |
+
+DecisionTreeの平均学習0.865881、平均検証0.840613、SD0.021600、平均ノード83.8、葉42.4を再現し、各Foldの精度と木構造もExp006保存値と一致しました。RFは平均検証82.6025%でDT比−1.4588ポイント、全5Foldで低下しました。SDは2.1600→1.8913ポイントに減少しましたが、学習精度98.1200%に対して検証精度82.6025%、差15.5176ポイントで、DTの差2.5269ポイントより大きい結果です。
+
+学習時間はfitだけを計測し、CSV読込・前処理・内部分析・図生成を除外します。検証推論は各Foldの178/179件に対するpredict1回のみで、同じFold人数を比較します。RFのpredict内部の確率計算は含みますが、後続の診断用predict_probaや個別木評価は除外します。1回の計測でウォームアップ・反復ベンチマークではないため、特に数ミリ秒の値は環境負荷等に左右されます。RFは平均fit約0.0826秒、DT約0.0016秒、推論はRF約0.0041秒、DT約0.00037秒でした。小規模データで絶対時間は短いものの、今回は精度向上を伴わず、計算コスト増を正当化する改善とは判断できません。
+
+### 森の内部の木とアンサンブル
+
+| Fold | 個別木平均 | 個別木SD | 個別木最小 | 個別木最大 | 森全体 | 森が上回った木の本数 |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 0.782514 | 0.025883 | 0.720670 | 0.849162 | 0.837989 | 99 / 100 |
+| 2 | 0.770618 | 0.028547 | 0.691011 | 0.831461 | 0.837079 | 100 / 100 |
+| 3 | 0.747416 | 0.026517 | 0.668539 | 0.814607 | 0.803371 | 99 / 100 |
+| 4 | 0.756629 | 0.027395 | 0.691011 | 0.814607 | 0.803371 | 99 / 100 |
+| 5 | 0.781348 | 0.026869 | 0.713483 | 0.853933 | 0.848315 | 98 / 100 |
+
+全500本の個別精度平均は76.7705%、最小66.8539%、最大85.3933%。森の精度は全Foldで個別木の平均を上回りますが、すべての木を上回るとは限りません。例えばFold1では99本を上回り、最良の個別木1本には届きません。個別木の深さは平均17.842（12〜27）、ノード282.308（227〜353）、葉141.654（114〜177）で、制限された参照木より複雑です。
+
+全Foldで、100本のpredict_probaの単純平均がRF全体のpredict_probaとatol/rtol=1e-12内で一致し、実測最大誤差は0でした。その平均からargmaxした予測もRF.predictと一致します。内部木の硬いクラスラベルによる多数決とは区別し、Fold4では多数決と確率平均の最終ラベルが1件異なりました（他Foldは0件）。これはOOB評価ではなく、CVの検証集合に対する評価です。
+
+### 多様性・Bootstrap
+
+Fold1のルート特徴量はSex32本、Fare25本、Pclass22本、Parch9本、Age7本、SibSp5本で、異なる木が異なる規則を学んでいます。事前固定した内部木番号0〜4とDT参照木について上位4階層（根の深さ0、表示上限3）を描きました。結果を見て可視化対象を選んでいません。
+
+Fold1の100本の全4,950ペアで検証予測の不一致率を計算し、平均20.1389%、最小9.4972%、最大32.9609%でした。多様性はありますが、それだけで既存DTを上回るとはいえません。
+
+公開APIのestimators_samples_から500本の復元抽出インデックスを取得できました。各回の抽出数は学習人数と同じ712/713、ユニーク人数平均449.86、重複抽出数平均262.94。ユニーク割合は平均63.1117%（60.1124〜65.3576%）で、理論の1−(1−1/n)^n、漸近値1−exp(−1)≒63.2121%と整合的です。Fold1の木同士でユニークサンプル集合のJaccard係数は平均0.4612で、抽出対象も異なります。未抽出サンプルを用いた追加学習やOOB Score有効化は行っていません。Bootstrapは内部で重みとして扱われるため、木図のsamples（ユニークな到達人数）とvalue（復元抽出の重みを反映した分類内訳）は意味が異なる場合があります。
+
+### 重要度と仮説の評価
+
+RFの重要度順位はFare0.2995、Sex0.2668、Age0.2595、Pclass0.0844、SibSp0.0510、Parch0.0388。DTではSex0.5059、Pclass0.1577、Fare0.1536、Age0.1225、SibSp0.0561、Parch0.0043でした。モデルごとのFold間SDと順位、RF内部の木ごとの重要度、Foldごとの木間SDも保存しています。不純度重要度は連続値・候補分割数の多さに影響され得て、因果関係や特徴量追加の改善効果を直接表しません。
+
+- H1：デフォルトRFは最適化済みDTより低く、今回の比較では支持されない。
+- H2：Fold間SDは小さくなったという記述的結果は支持。ただし5Foldだけで統計的に安定性が証明されたとはいえない。
+- H3：全Foldでアンサンブルは内部木の平均精度を上回り、支持。ただし各Foldの最良の木を常に上回るわけではない。
+- H4：学習・推論は遅くなったが絶対時間は小さい。ただし精度改善を伴わず、性能向上との有利なトレードオフは確認できない。
+
+今回の比較は最適化済みDTとデフォルトRFで、深さ・葉の最小人数・抽出法・特徴量候補等も異なります。差をアンサンブルの有無だけの因果効果とは扱えません。次回の候補はmax_depth、min_samples_leaf、max_featuresによる複雑さ・木間相関の調整、n_estimatorsによる安定性と計算量の確認ですが、今回は探索もExp010実装もしていません。同一CVの反復利用には選択バイアスがあり、未知データへの性能を保証しません。
+
+### 検証と出力ファイル
+
+同じFold・同じ補完済み入力を両モデルへ使い、検証側に欠損/極端値を置く確認で学習側中央値だけが適用されることを検証しました。既存Exp005/006/007/008の回帰は15+360+30+25=430学習で、詳細/集計値が過去CSVと一致しました。互換性検証中の修正前実行15学習、基本main.py実行1RF（内部100本）を別記し、セッション計456モデルfit（本実験10、その他446）。本実験の内部木は500本、基本動作確認の100本は別です。全体の分析・図生成は約4.688秒でした。個別の時間はtiming.txtと詳細/集計CSVに記録します。
+
+analysis内の成果物はすべてGit管理対象外です。
+
+- exp009_randomforest_baseline_details.csv / summary.csv / accuracy.png / folds.png / boxplot.png / fold_differences.png / parameters.json / timing.txt
+- exp009_randomforest_tree_details.csv（500本の構造・精度・ルート）、tree_summary.csv（Foldごとの単体精度分布と森）、tree_accuracy.png / tree_depth_distribution.png / tree_node_distribution.png / tree_leaf_distribution.png
+- exp009_randomforest_root_features.png / root_features.csv、prediction_disagreement.png / disagreement_matrix.csv / disagreement_pairs.csv
+- exp009_randomforest_tree_000.png〜tree_004.png、exp009_decisiontree_reference.png
+- exp009_randomforest_bootstrap_details.csv / bootstrap_distribution.png / bootstrap_jaccard.csv
+- exp009_randomforest_importance.csv / importance.png / model_importance_details.csv、tree_importance.csv（500本×6特徴量）/ tree_importance_summary.csv
+- exp009_execution.txt、exp009_main_execution.txt、exp009_verification.txt、exp009_regression_*（回帰の別名出力）
+
+親実験008、性能基準006、status=completed、Kaggleスコア空欄で台帳へ追記します。既存DTモデル・データ・提出CSV・過去成果物・タグは保持しています。採用やKaggle提出の判断は本人・Ownerへ委ね、追加作業は開始しません。mainへのマージ、提出CSV生成、Kaggle提出、OOB実験、パラメータ探索、特徴量エンジニアリングは行いません。
