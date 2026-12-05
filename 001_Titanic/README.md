@@ -829,3 +829,41 @@ analysisの生成物はすべてGit管理対象外です。
 - exp012_randomforest_max_features_computational_cost.png / model_importance.csv / leaf_details.csv / error_correlation_pairs.csv、exp012_execution.txt、exp012_verification.txt
 
 親011、比較基準006/009/010/011、completed、Kaggleスコア空欄で台帳へ追記します。採用モデル変更、提出CSV生成、Kaggle提出、mainマージ、他パラメータ探索、Grid Search、特徴量加工、OOB追加、Exp013実装は行いません。完了後の追加作業は開始しません。
+
+
+## Exp012 最良モデル採用・提出準備（2026-12-05）
+
+本人およびOwnerの承認により、RandomForest/main.pyをExp012の最良条件に更新しました。上記の探索終了時点の「採用判断待ち・提出CSV未生成」は履歴であり、現在はready_to_submitです。DecisionTree/main.pyは変更していません。
+
+- 設定：n_estimators=100、max_depth=7、min_samples_leaf=1、max_features=6、criterion="gini"、min_samples_split=2、bootstrap=True、max_samples=None、random_state=42、n_jobs=None、oob_score=False。残りの既定値も含めget_params()全19項目が探索時の保存済み最良条件と完全一致しました。
+- 特徴量：Pclass、Sex、Age、SibSp、Parch、Fare。Sexはmale=0/female=1、欠損はtrain.csvのみの中央値で補完します。特徴量加工・追加探索は行っていません。
+- 全891件で1回再学習し、test.csvの418件を予測しました。生存133人、死亡285人です。
+- 提出先：`submissions/exp012.csv`。418行、PassengerId/Survivedの列名・列順、test.csvとのID順序一致、ID重複なし、0/1のみ、欠損・インデックス列なしを確認しました。既存提出CSV・元データ・過去分析成果物はハッシュで変更がないことを確認しました。
+- CV値は平均学習0.907688、平均検証0.848465、SD0.015654、差0.059223のまま維持します。全件再学習時の精度で置き換えません。
+
+### 過去提出とのPassengerId単位の比較
+
+| 比較元 | 一致 | 不一致 | 一致率 | 死亡→生存 | 生存→死亡 |
+|---|---:|---:|---:|---:|---:|
+| Exp001 | 372 | 46 | 88.9952% | 12 | 34 |
+| Exp003 | 398 | 20 | 95.2153% | 5 | 15 |
+| Exp004 | 394 | 24 | 94.2584% | 4 | 20 |
+| Exp006 | 398 | 20 | 95.2153% | 5 | 15 |
+
+`analysis/exp012_submission_comparison.csv`に比較集計、`analysis/exp012_prediction_differences_vs_exp006.csv`にExp006との差分20人の既存6特徴量・両予測・Exp012生存推定確率を保存しました。test.csvに正解ラベルはなく、変更が正しいとは判断できません。
+
+追加のローカル確認資料は`exp012_submission_parameters.json`（全パラメータ・中央値）、`exp012_submission_predictions.csv`（全418人の生存推定確率）、`exp012_submission_execution.txt`、`exp012_submission_verification.txt`です。すべてanalysis配下でGit管理対象外です。提出CSVも除外を維持します。
+
+### 実行・Git記録
+
+リポジトリ直下からPowerShellで以下を実行します。スクリプト内のパスは実行時のカレントディレクトリに依存しません。
+
+```powershell
+.\001_Titanic\.venv\Scripts\python.exe .\001_Titanic\models\RandomForest\main.py
+```
+
+探索時の全パラメータを照合するため、ローカルに`analysis/exp012_randomforest_max_features_parameters.json`が必要です。提出CSVが存在する場合は学習前にFileExistsErrorで停止し、上書きしません。今回の生成・独立検証は完了しているため再実行は不要です。
+
+提出モデルのコミット：`ebd0aa863a96a592bed076865b53cb7b29eb31c7`、タグ：`titanic-exp012`。元の探索実装SHA：`11909110436e3a34ab988f663e7aaf8be8ff96ea`。台帳のgit_commitは提出モデルを指し、探索実装SHAはnotesに保持します。台帳・本READMEの更新は別コミットです。
+
+Kaggleへの自動提出・mainへのマージは行いません。本人による手動提出とスコア報告を待ち、追加実験は開始しません。
