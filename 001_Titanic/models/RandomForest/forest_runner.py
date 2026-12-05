@@ -10,7 +10,7 @@ from sklearn.base import clone
 from sklearn.metrics import accuracy_score
 
 
-def run_sweep(template, parameter, candidates):
+def run_sweep(template, parameter, candidates, *, diagnostic_callback=None):
     """既存の分割・前処理を再利用。候補以外の設定はテンプレートのまま。"""
     train, X, y, splits = load_cv_data()
     prepared = []
@@ -91,6 +91,11 @@ def run_sweep(template, parameter, candidates):
                 diversity.append({parameter: value, "fold": 1, "pair_count": len(pairs),
                                   "mean_disagreement": pairs.mean(), "std_disagreement": pairs.std(ddof=0),
                                   "min_disagreement": pairs.min(), "max_disagreement": pairs.max()})
+            # 追加分析へ学習済みモデルと既に計算した予測を渡す。追加fitは不要。
+            # 省略時はExp011までの呼び出し・戻り値・計測範囲を変えない。
+            if diagnostic_callback is not None:
+                diagnostic_callback(value, fold, model, X.columns.tolist(), yb.to_numpy(),
+                                    np.asarray(predictions), valid_pred)
         print(f"Completed {parameter}={value}", flush=True)
     details, trees = pd.DataFrame(records), pd.DataFrame(tree_records)
     summary = []
