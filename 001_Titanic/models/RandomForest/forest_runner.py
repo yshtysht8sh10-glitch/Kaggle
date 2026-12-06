@@ -10,8 +10,14 @@ from sklearn.base import clone
 from sklearn.metrics import accuracy_score
 
 
-def run_sweep(template, parameter, candidates, *, diagnostic_callback=None):
-    """既存の分割・前処理を再利用。候補以外の設定はテンプレートのまま。"""
+def run_sweep(template, parameter, candidates, *, diagnostic_callback=None,
+              collect_leaves=True, compute_tree_diversity=True):
+    """既存の分割・前処理を再利用。候補以外の設定はテンプレートのまま。
+
+    collect_leaves=Falseは全葉の明細保存のみ省略し、葉の検査は維持する。
+    compute_tree_diversity=Falseは木ペア数に比例する重い不一致行列を省略する。
+    いずれも既定Trueなので、従来の呼び出し・戻り値を維持する。
+    """
     train, X, y, splits = load_cv_data()
     prepared = []
     for ti, vi in splits:
@@ -37,7 +43,15 @@ def run_sweep(template, parameter, candidates, *, diagnostic_callback=None):
                           for tree, draw in zip(model.estimators_, draws)]
             if fold not in reference:
                 reference[fold] = signatures
-            assert signatures == reference[fold]
+            # 木の本数を比較する場合は共通する先頭部分のみ照合する。
+            # 他パラメータの既存実験では従来どおり全木を照合する。
+            if parameter == "n_estimators":
+                common = min(len(signatures), len(reference[fold]))
+                assert signatures[:common] == reference[fold][:common]
+                if len(signatures) > len(reference[fold]):
+                    reference[fold] = signatures
+            else:
+                assert signatures == reference[fold]
             individual = []
             predictions = []
             per_fold_trees = []
@@ -55,7 +69,8 @@ def run_sweep(template, parameter, candidates, *, diagnostic_callback=None):
                 assert (weighted >= unique).all()
                 assert unique.sum() == len(np.unique(draw))
                 np.testing.assert_allclose(weighted.sum(), len(draw))
-                for node, count, weight in zip(leaf_nodes, unique, weighted):
+                # Exp013では全葉の長い明細は不要。既定Trueで過去の出力を維持。
+                for node, count, weight in zip(leaf_nodes, unique, weighted) if collect_leaves else []:
                     leaf_records.append({parameter: value, "fold": fold, "tree_number": number,
                                          "leaf_node": node, "n_node_samples": int(count),
                                          "weighted_n_node_samples": float(weight)})
@@ -84,13 +99,16 @@ def run_sweep(template, parameter, candidates, *, diagnostic_callback=None):
                             "min_tree_accuracy": accuracies.min(), "max_tree_accuracy": accuracies.max(),
                             "ensemble_gain": valid_accuracy - accuracies.mean(),
                             "trees_beaten_by_ensemble": int((accuracies < valid_accuracy).sum())})
-            if fold == 1:
+            if fold == 1 and compute_tree_diversity:
                 predictions = np.asarray(predictions)
                 matrix = (predictions[:, None, :] != predictions[None, :, :]).mean(axis=2)
                 pairs = matrix[np.triu_indices(len(predictions), k=1)]
+                # 1本だけの森には木のペアがない。未定義を0と解釈しない。
                 diversity.append({parameter: value, "fold": 1, "pair_count": len(pairs),
-                                  "mean_disagreement": pairs.mean(), "std_disagreement": pairs.std(ddof=0),
-                                  "min_disagreement": pairs.min(), "max_disagreement": pairs.max()})
+                                  "mean_disagreement": pairs.mean() if len(pairs) else np.nan,
+                                  "std_disagreement": pairs.std(ddof=0) if len(pairs) else np.nan,
+                                  "min_disagreement": pairs.min() if len(pairs) else np.nan,
+                                  "max_disagreement": pairs.max() if len(pairs) else np.nan})
             # 追加分析へ学習済みモデルと既に計算した予測を渡す。追加fitは不要。
             # 省略時はExp011までの呼び出し・戻り値・計測範囲を変えない。
             if diagnostic_callback is not None:
