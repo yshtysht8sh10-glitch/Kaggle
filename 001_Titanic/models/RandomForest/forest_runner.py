@@ -1,6 +1,7 @@
-"""RFの単一パラメータ比較：Fold内補完・学習・内部木/葉の計測を共有する。"""
+"""RFの単一・直積パラメータ比較：Fold内補完・学習・木/葉の計測を共有する。"""
 
 from time import perf_counter
+from itertools import product
 import hashlib
 
 from experiment_baseline import load_cv_data, prepare_numeric_fold
@@ -12,6 +13,36 @@ from sklearn.metrics import accuracy_score
 
 def run_sweep(template, parameter, candidates, *, diagnostic_callback=None,
               collect_leaves=True, compute_tree_diversity=True):
+    """従来の単一パラメータ比較。引数・戻り値・既定値を維持する。"""
+    return _run_sweep(template, parameter, candidates, diagnostic_callback=diagnostic_callback,
+                      collect_leaves=collect_leaves, compute_tree_diversity=compute_tree_diversity)
+
+
+def run_grid_sweep(template, search_parameters, *, diagnostic_callback=None):
+    """直積の各条件に連番を与え、既存のFold補完・学習・評価を再利用する。
+
+    グリッドでは全葉明細・全木ペア行列を作らない。全木の構造集計・葉の
+    制約検査・シードと抽出の照合は既存の処理で維持する。
+    """
+    names = list(search_parameters)
+    combinations = {i: dict(zip(names, values)) for i, values in enumerate(
+        product(*(search_parameters[name] for name in names)), start=1)}
+    if not combinations:
+        raise ValueError("探索条件が空です。")
+    results = _run_sweep(template, "condition_id", list(combinations),
+                         diagnostic_callback=diagnostic_callback, collect_leaves=False,
+                         compute_tree_diversity=False, parameter_combinations=combinations)
+    # Noneは深さ制限なしのラベルとしてCSVにも明示し、欠損と混同しない。
+    for table in results[:6]:
+        if "condition_id" in table:
+            for name in names:
+                table[name] = table.condition_id.map(
+                    lambda i: "None" if combinations[i][name] is None else combinations[i][name])
+    return results
+
+
+def _run_sweep(template, parameter, candidates, *, diagnostic_callback=None,
+               collect_leaves=True, compute_tree_diversity=True, parameter_combinations=None):
     """既存の分割・前処理を再利用。候補以外の設定はテンプレートのまま。
 
     collect_leaves=Falseは全葉の明細保存のみ省略し、葉の検査は維持する。
@@ -27,11 +58,12 @@ def run_sweep(template, parameter, candidates, *, diagnostic_callback=None,
     reference = {}
     parameters = {}
     for value in candidates:
-        params = clone(template).set_params(**{parameter: value}).get_params()
-        assert all(params[k] == v for k, v in template.get_params().items() if k != parameter)
+        changes = parameter_combinations[value] if parameter_combinations is not None else {parameter: value}
+        params = clone(template).set_params(**changes).get_params()
+        assert all(params[k] == v for k, v in template.get_params().items() if k not in changes)
         parameters[str(value)] = params
         for fold, (a, b, ya, yb) in enumerate(prepared, start=1):
-            model = clone(template).set_params(**{parameter: value})
+            model = clone(template).set_params(**changes)
             # 時間計測はfitとpredictそれぞれ1回のみ。前処理・診断時間は含めない。
             begin = perf_counter(); model.fit(a, ya); fit_seconds = perf_counter() - begin
             begin = perf_counter(); train_pred = model.predict(a); train_seconds = perf_counter() - begin
