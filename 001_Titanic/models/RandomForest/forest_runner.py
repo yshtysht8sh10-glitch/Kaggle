@@ -41,8 +41,33 @@ def run_grid_sweep(template, search_parameters, *, diagnostic_callback=None):
     return results
 
 
+def run_feature_sweep(template, feature_sets, max_features_values, fold_preparer, *, diagnostic_callback=None):
+    """特徴量構成×候補数を比較する。変換器のfitは渡されたFold学習側だけで行う。
+
+    学習・採点・木構造/抽出の検査は従来処理へ委譲する。既存APIは変更しない。
+    fold_preparerは(学習の元データ, 検証の元データ, 特徴量構成名, Fold番号)から
+    同じ列順の2つのDataFrameを返す。目的変数は事前に除いて渡す。
+    """
+    definitions = {i: (label, value) for i, (label, value) in enumerate(
+        product(feature_sets, max_features_values), start=1)}
+    changes = {i: {"max_features": value} for i, (_, value) in definitions.items()}
+    def prepare(a, b, condition_id, fold):
+        return fold_preparer(a, b, definitions[condition_id][0], fold)
+    results = _run_sweep(template, "condition_id", list(definitions),
+                         parameter_combinations=changes, fold_preparer=prepare,
+                         diagnostic_callback=diagnostic_callback, collect_leaves=False,
+                         compute_tree_diversity=False)
+    for table in results[:6]:
+        if "condition_id" in table:
+            table["feature_set"] = table.condition_id.map(lambda i: definitions[i][0])
+            table["max_features_setting"] = table.condition_id.map(
+                lambda i: "None" if definitions[i][1] is None else str(definitions[i][1]))
+    return results
+
+
 def _run_sweep(template, parameter, candidates, *, diagnostic_callback=None,
-               collect_leaves=True, compute_tree_diversity=True, parameter_combinations=None):
+               collect_leaves=True, compute_tree_diversity=True, parameter_combinations=None,
+               fold_preparer=None):
     """既存の分割・前処理を再利用。候補以外の設定はテンプレートのまま。
 
     collect_leaves=Falseは全葉の明細保存のみ省略し、葉の検査は維持する。
@@ -62,7 +87,16 @@ def _run_sweep(template, parameter, candidates, *, diagnostic_callback=None,
         params = clone(template).set_params(**changes).get_params()
         assert all(params[k] == v for k, v in template.get_params().items() if k not in changes)
         parameters[str(value)] = params
-        for fold, (a, b, ya, yb) in enumerate(prepared, start=1):
+        condition_prepared = prepared
+        if fold_preparer is not None:
+            condition_prepared = []
+            for fold, (ti, vi) in enumerate(splits, start=1):
+                a, b = fold_preparer(train.iloc[ti].drop(columns="Survived").copy(),
+                                     train.iloc[vi].drop(columns="Survived").copy(), value, fold)
+                assert a.index.equals(train.iloc[ti].index) and b.index.equals(train.iloc[vi].index)
+                assert a.columns.equals(b.columns)
+                condition_prepared.append((a, b, y.iloc[ti], y.iloc[vi]))
+        for fold, (a, b, ya, yb) in enumerate(condition_prepared, start=1):
             model = clone(template).set_params(**changes)
             # 時間計測はfitとpredictそれぞれ1回のみ。前処理・診断時間は含めない。
             begin = perf_counter(); model.fit(a, ya); fit_seconds = perf_counter() - begin
@@ -110,7 +144,7 @@ def _run_sweep(template, parameter, candidates, *, diagnostic_callback=None,
                        "actual_depth": tree.get_depth(), "node_count": tree.tree_.node_count,
                        "leaf_count": tree.get_n_leaves(), "validation_accuracy": accuracy,
                        "random_state": tree.random_state,
-                       "root_feature": X.columns[tree.tree_.feature[0]] if tree.tree_.feature[0] >= 0 else "Leaf",
+                       "root_feature": a.columns[tree.tree_.feature[0]] if tree.tree_.feature[0] >= 0 else "Leaf",
                        "min_leaf_samples": unique.min(), "mean_leaf_samples": unique.mean(),
                        "min_weighted_leaf_samples": weighted.min(), "mean_weighted_leaf_samples": weighted.mean(),
                        "root_unique_samples": tree.tree_.n_node_samples[0],
@@ -144,7 +178,7 @@ def _run_sweep(template, parameter, candidates, *, diagnostic_callback=None,
             # 追加分析へ学習済みモデルと既に計算した予測を渡す。追加fitは不要。
             # 省略時はExp011までの呼び出し・戻り値・計測範囲を変えない。
             if diagnostic_callback is not None:
-                diagnostic_callback(value, fold, model, X.columns.tolist(), yb.to_numpy(),
+                diagnostic_callback(value, fold, model, a.columns.tolist(), yb.to_numpy(),
                                     np.asarray(predictions), valid_pred)
         print(f"Completed {parameter}={value}", flush=True)
     details, trees = pd.DataFrame(records), pd.DataFrame(tree_records)
