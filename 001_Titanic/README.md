@@ -1410,3 +1410,166 @@ Aは数値6列、BはSex/Pclassをカテゴリ扱い、CはEmbarked/Title/CabinD
 成果物：`exp019_catboost_details.csv`、`summary.csv`、`oof.csv`、`learning_curves.csv`、`importance.csv`、`structure.csv`、`warnings.csv`、`parameters.json`、`preprocessing.json`、`timing.json`、`verification.txt`とaccuracy/learning_curves/importance画像。モデルと監査はanalysis/exp019_catboost/配下に保存し、全てGit対象外。実装SHA `cb07786a85d639f7a7ee70819c122841a88d2ac9`、台帳/READMEは別コミット。fit監査集計 `{'wall_seconds': 497.0301913000003, 'latest_invocation_wall_seconds': 47.31947349999973, 'invocation_wall_seconds': [449.71071780000057, 47.31947349999973], 'actual_model_fits': 30, 'completed_model_fits': 30, 'internal_trees': 19500}`。テスト5件とOOF/集計/中央値の独立検証に合格しています。
 
 採用モデル/既存提出CSV/元データ/タグは保持し、提出用CSV生成・Kaggle提出・mainマージは行いません。同じCVでの探索的比較であり独立した未知性能を保証しません。5実験の連続実施が本人から承認されているため、総合結果のOwner報告までは次の指定実験へ進みます。
+
+
+## Exp020 Stacking（2026-12-11）
+
+Soft Votingは標準5モデルの生存確率を単純平均。Stackingは外側学習内で内側5FoldのベースOOF確率を作り、LogisticRegressionを学習します。外側検証は内側の補完/モデル/メタ学習に不使用で、外側学習全体でベース5モデルを再学習して評価します。RF+CatBoostの2モデル版は同じ内側/外側予測を再利用してメタだけ別学習。元の6特徴量をメタへ渡しません。Boostingの設定は標準数値入力で、先行実験の調整最高条件を流用しません。学習精度はStackingでは内側OOF入力に対するメタ再代入値で、通常モデルのin-sample精度と性質が異なります。共有ベース学習時間は条件ごとの必要分として割当て、条件間のfit時間を合計して実際の実行時間と解釈しません。
+
+| 条件 | 区分 | 学習% | CV% | SD(pt) | 差(pt) | fit秒/Fold | 推論秒/Fold | bytes/Fold | RF差(pt) |
+|---|---|---|---|---|---|---|---|---|---|
+| soft_voting_5 | integration | 92.8731 | 85.0706 | 1.9157 | 7.8025 | 1.371541 | 0.012014 | 2294535.0 | +0.2241 |
+| stacking_5 | integration | 83.0807 | 84.8459 | 1.5698 | -1.7652 | 7.809015 | 0.012250 | 2295253.0 | -0.0006 |
+| stacking_RF_CB | integration | 82.3790 | 84.1724 | 1.6654 | -1.7934 | 6.905921 | 0.006563 | 1663724.4 | -0.6742 |
+
+親実験019、比較基準Exp006/012。全891件・既存6列・同じStratified5Fold(random_state42)・Fold内中央値・ddof=0。CPU1スレッド（RF n_jobs=Noneの19設定は維持しthreadpool制限）。条件内最高はsoft_voting_5、CV85.07061704%、OOF85.07295174%。OOFは891人を重み付き集計、CVは5Fold平均で微小差があります。Kaggleスコアは未提出につき空欄です。
+
+実行：`001_Titanic/.venv/Scripts/python.exe 001_Titanic/models/Stacking/experiment_baseline.py`。モデルの全設定/実効設定とバージョンは`analysis/exp020_stacking_parameters.json`、Foldの中央値/ID/列/カテゴリ定義は`exp020_stacking_preprocessing.json`に保存。モデルサイズはpickle protocol5・無圧縮のモデル単体（外部前処理除外）。重要度は各モデルの定義をimportance.csvに明記しており、モデル間の数値を同じ尺度の因果寄与とは比較しません。
+
+成果物：`exp020_stacking_details.csv`、`summary.csv`、`oof.csv`、`learning_curves.csv`、`importance.csv`、`structure.csv`、`warnings.csv`、`parameters.json`、`preprocessing.json`、`timing.json`、`verification.txt`とaccuracy/learning_curves/importance画像。モデルと監査はanalysis/exp020_stacking/配下に保存し、全てGit対象外。実装SHA `86a523087f363d0e64efbb0856798bf463bba27b`、台帳/READMEは別コミット。fit監査集計 `{'wall_seconds': 46.80310279999685, 'latest_invocation_wall_seconds': 2.6805841000023065, 'invocation_wall_seconds': [44.122518699994544, 2.6805841000023065], 'actual_model_fits': 160, 'base_inner_fits': 125, 'base_outer_refits': 25, 'meta_fits': 10, 'internal_trees': 42000, 'actual_fit_seconds': 39.05463740012783, 'note': 'condition-wise attributed costs share base fits and must not be summed for actual runtime'}`。テスト5件とOOF/集計/中央値の独立検証に合格しています。
+
+採用モデル/既存提出CSV/元データ/タグは保持し、提出用CSV生成・Kaggle提出・mainマージは行いません。同じCVでの探索的比較であり独立した未知性能を保証しません。5実験の連続実施が本人から承認されているため、総合結果のOwner報告までは次の指定実験へ進みます。
+
+
+## Exp016〜Exp020 総合比較・最終報告（2026-12-11）
+
+### 結論
+
+標準6特徴量の新規BoostingではGradientBoostingが84.3977%で最高、簡易調整内ではGradientBoostingの500本/0.03が84.7335%で最高でした。既存RF84.8465%を単体Boostingは超えませんでした。
+
+**5モデルのSoft Votingが85.0706%となり、RFを+0.2241ポイント上回りました。** ただしOOF891人では正解が差し引き2人増えただけで、今回のCV差を未知性能向上や統計的有意差と扱いません。5モデルStackingは84.8459%、RF+CatBoostのStackingは84.1724%でした。採用は確定せず、Exp012の現採用モデル・Public Score0.77751を保持して本人・Ownerの判断を待ちます。
+
+### 総合比較表
+
+| 実験 | モデル | 条件 | 学習Accuracy% | CV Accuracy% | SD(pt) | 学習秒/Fold | RF差(pt) |
+|---|---|---|---|---|---|---|---|
+| 006 | DecisionTree | Exp006採用 | 86.5881 | 84.0613 | 2.1600 | 0.002496 | -0.7853 |
+| 012 | RandomForest | Exp012採用 | 90.7688 | 84.8465 | 1.5654 | 0.177561 | +0.0000 |
+| 016 | GradientBoosting | 標準 | 90.5445 | 84.3977 | 2.0036 | 0.088688 | -0.4488 |
+| 016 | GradientBoosting | 300本/0.05 | 91.8071 | 83.8359 | 2.3819 | 0.200178 | -1.0106 |
+| 016 | GradientBoosting | 500本/0.03 | 91.7230 | 84.7335 | 1.9766 | 0.312770 | -0.1130 |
+| 017 | XGBoost | 標準 | 96.5205 | 82.3759 | 2.9811 | 0.033962 | -2.4707 |
+| 017 | XGBoost | 100本/0.1 | 92.1153 | 84.5088 | 1.9199 | 0.015591 | -0.3377 |
+| 017 | XGBoost | 300本/0.05 | 93.5463 | 84.5076 | 2.8949 | 0.041535 | -0.3390 |
+| 017 | XGBoost | 500本/0.03 | 93.5184 | 84.0581 | 3.1274 | 0.066253 | -0.7884 |
+| 018 | LightGBM | 標準 | 93.7707 | 83.1624 | 2.0593 | 0.020731 | -1.6841 |
+| 018 | LightGBM | 300本/0.05 | 95.7910 | 82.7123 | 2.5676 | 0.040403 | -2.1342 |
+| 018 | LightGBM | 500本/0.03 | 95.7629 | 83.1624 | 2.0593 | 0.089906 | -1.6841 |
+| 019 | CatBoost | 標準 | 89.7867 | 83.3865 | 2.3901 | 0.846154 | -1.4600 |
+| 019 | CatBoost | 100本/0.1 | 85.4378 | 82.1524 | 1.5892 | 0.080001 | -2.6941 |
+| 019 | CatBoost | 300本/0.05 | 92.8169 | 83.6112 | 1.8799 | 0.269344 | -1.2353 |
+| 019 | CatBoost | 500本/0.03 | 92.6767 | 84.6212 | 2.4403 | 0.437918 | -0.2253 |
+| 019 | CatBoost | B:Sex/Pclassカテゴリ | 87.7100 | 82.9383 | 2.2506 | 24.989488 | -1.9082 |
+| 019 | CatBoost | C:追加4カテゴリ | 86.7284 | 83.1643 | 2.0771 | 29.722821 | -1.6823 |
+| 020 | Stacking | Soft Voting 5モデル | 92.8731 | 85.0706 | 1.9157 | 1.371541 | +0.2241 |
+| 020 | Stacking | Stacking 5モデル | 83.0807 | 84.8459 | 1.5698 | 7.809015 | -0.0006 |
+| 020 | Stacking | Stacking RF+CatBoost | 82.3790 | 84.1724 | 1.6654 | 6.905921 | -0.6742 |
+
+
+SDはddof=0のFold間標準偏差で信頼区間ではありません。標準と指定A(100本/0.1)が重複するGB/LightGBMは再学習せず同じ結果を参照します。CatBoost標準は1000反復・自動learning_rate（Fold1で約0.008911）、簡易比較は数値6特徴量だけです。CatBoost B/Cはネイティブカテゴリ入力で、Cだけ10特徴量です。
+
+Stackingの学習Accuracyは内側OOFのベース予測を入力にしたメタモデルの再代入精度です。通常モデルのベースin-sample学習精度とは異なり、学習検証差が負でも「過学習が最小」とは解釈しません。Soft Votingは外側再学習ベースのin-sample確率平均です。Stackingの学習時間は各条件に必要な内側/外側/メタ費用の割当てで、共有しているため条件間を合計して実際の実行時間にしません。
+
+### 単体モデルの違い・仮説
+
+- H1：単体Boostingは標準・指定比較ともRFを超えず、今回は不支持。
+- H2：標準の順位はGB84.3977% > CatBoost83.3865% > LightGBM83.1624% > XGBoost82.3759%。一般的な優劣ではなく今回の6列・デフォルト容量・同一CVでの実測です。
+- H3：CatBoostは数値83.3865%→Sex/Pclassカテゴリ82.9383%、4カテゴリ追加83.1643%。今回、カテゴリ入力による精度向上はありませんでした。既存情報との重複、少数カテゴリ、固定設定/データ規模の影響は切り分けていません。
+- H4：標準RFとの予測不一致率はGB3.5915%、XGBoost6.7340%、LightGBM4.8260%、CatBoost3.7037%。同じ乗客をすべて同様に誤分類するわけではありません。誤分類相関と不一致率は全11代表条件間で保存しました。
+- H5：Soft VotingのみRFを超え、Stackingは超えませんでした。メタ学習を加えれば必ず精度が上がるという結果ではありません。
+- H6：Soft VotingはRF比で約7.72倍の外側学習時間、モデルサイズは約3.20倍（2.295MB対0.717MB）。CV差+0.2241ポイントに対する費用増をどう評価するかは用途次第で、今回は独立データでの改善は未確認です。Stackingは内側125学習等の追加費用に見合う精度改善がありませんでした。
+- H7：指定比較の最高はGB84.7335%（標準比+0.3358ポイント）、XGBoost84.5088%（+2.1329）、CatBoost84.6212%（+1.2347）。LightGBMは最高83.1624%で標準から改善なし。木数とlearning_rateを同時に変えた比較であり、どちらか一方だけの効果とは解釈しません。
+
+全モデル中の最短fitはDecisionTree（平均約0.002496秒/Fold）、新規Boostingの標準条件ではLightGBM（約0.020731秒）でした。通常の単体モデルで学習検証差が最小なのはDecisionTreeの約2.5269ポイントで、差の小ささだけを精度や有用性の根拠にはしません。初回初期化・実行順・OS負荷・単回計測により微小な時間差は変動します。
+
+### Stackingの仕組みと漏洩防止
+
+外側5Foldは既存と同じ、内側は外側学習行だけをStratified5Fold(random_state42)で分割しました。25内側分割のそれぞれで学習側だけの中央値をfitし、5標準モデルの内側検証確率を作成。外側学習行ごとに必ず1回だけOOF予測が入り、3564行の内側OOF記録を保存しています。その確率5列（またはRF/CatBoostの2列）だけでLogisticRegression(random_state42)をfitし、元の特徴量は渡しません。
+
+ベースを外側学習全体でも25回再学習し、外側検証確率を作成しました。過去の標準OOFは再現照合にだけ使い、メタ学習へ流用していません。すべて標準設定の数値6特徴量で、各モデルの簡易調整最高条件を使っていません。
+
+| Fold | RF% | Soft Voting% | Stacking5% | Stacking2% |
+|---|---|---|---|---|
+| 1 | 86.5922 | 87.1508 | 87.1508 | 86.5922 |
+| 2 | 84.8315 | 87.0787 | 85.3933 | 84.8315 |
+| 3 | 83.7079 | 83.1461 | 83.7079 | 82.0225 |
+| 4 | 82.5843 | 82.5843 | 82.5843 | 82.5843 |
+| 5 | 86.5169 | 85.3933 | 85.3933 | 84.8315 |
+
+
+| 統合モデル | 誤→正 | 正→誤 | 正解増減 | 予測変更 |
+|---|---|---|---|---|
+| Stacking/soft_voting_5 | 13 | 11 | 2 | 24 |
+| Stacking/stacking_5 | 11 | 11 | 0 | 22 |
+| Stacking/stacking_RF_CB | 6 | 12 | -6 | 18 |
+
+
+Soft VotingはRFの誤分類13人を正解へ、正解11人を誤分類へ変え、差し引き2人改善しました。5モデルStackingは正解数が同じでもFoldへの配分が違い、5Fold平均ではRFより約0.0006ポイント低下しています。OOF全891人のAccuracyとFold平均の微小な違いは、検証人数178/179人によります。
+
+| メタモデル | 入力確率 | 係数平均 |
+|---|---|---|
+| stacking_5 | CatBoost | 1.972916 |
+| stacking_5 | GradientBoosting | 1.185104 |
+| stacking_5 | LightGBM | 0.772101 |
+| stacking_5 | RandomForest | 0.823548 |
+| stacking_5 | XGBoost | 0.278050 |
+| stacking_RF_CB | CatBoost | 3.030285 |
+| stacking_RF_CB | RandomForest | 1.901604 |
+
+
+これらはLogisticRegressionの係数で、合計1の確率平均重みではありません。負の係数も可能なモデルですが、今回の平均値はすべて正でした。Fold別係数・切片も保存しています。
+
+Stackingの内外分離はメタ学習の漏洩を防ぐ仕組みです。一方、全21条件を同じ外側CVで比較したことによる**モデル選択の偏りを除くNestedモデル選択評価ではありません**。独立検証スクリプトもコード/データ対応の正しさを確認するもので、未知データでの性能を確認したものではありません。
+
+### 指標・学習過程・重要度
+
+全条件で混同行列（TN/FP/FN/TP）、Precision、Recall、F1、ROC-AUC、Log LossをFold別とOOF全体で記録しました。Soft VotingはOOF Precision0.847176、Recall0.745614、F1 0.793157、AUC0.875300、LogLoss0.402469です。RFはPrecision0.863158、Recall0.719298、F1 0.784689、AUC0.864336、LogLoss0.493068。Accuracy以外の順位は同じとは限りません。
+
+GB/CatBoostはstaged_predict_probaで全段階、XGBoost/LightGBMは1本・10本刻み・最終本数の曲線を追加fitなしで保存しました。検証曲線の最良段階で止めたり採用したりせず、指定本数を使いました。各モデルの最終段階の指標と最終モデルの一致も検証済みです。
+
+重要度の定義はGB/DT/RFが不純度改善、XGBoostが正規化gain、LightGBMが分岐回数、CatBoostがPredictionValuesChangeです。生の尺度が異なるので、モデル間で重要度の大きさを直接比較したり因果的寄与と解釈したりしません。各モデル内の順位と平均を図示しました。
+
+### 警告・実際の設定・計測上の制約
+
+- LightGBMの`No further splits with positive gain`を4211件記録。分岐制約下でさらに有利な分割を作れない通知として確認し、指定100/300/500本が完成していることを検査しました。標準の実深さは平均12.96・最大23、最大葉数31です。leaf-wiseではRF深さ7やGB深さ3と容量が異なり、容量をそろえた比較ではありません。
+- CatBoostはすべて実際のboosting_type=Plain、use_best_model=Falseでした。カテゴリ統計処理を使うこととOrderedBoostingを使うことを混同しません。カテゴリB/Cのfitは平均約24.99/29.72秒と数値標準約0.85秒より大きく、今回は精度改善なしでした。自動learning_rateはFoldごとに記録しています。
+- CatBoostの予測APIは学習スレッド設定と独立なので、推論・staged推論にもthread_count=1を明示。最初の予測/曲線の計測分は学習済みモデルから1スレッドで再計測し、予測一致を検証しました。追加の分類器fitはありません。
+- XGBoostのfloat32予測はfloat64へ損失計算を統一し、CSVにも十分な精度で保存しました。初期の微小なLogLoss差を解消し、保存済みモデルから再計算して、分類器の重複fitはしていません。
+- モデルサイズは全てpickle protocol5・無圧縮のモデル単体、外部前処理を除外。統合モデルは同じ形式の構成モデルとメタモデルのバイト数の合計で、プロセスのピークRAMや圧縮配布サイズではありません。
+
+### テスト・環境・学習回数・時間
+
+Python3.12.10、Windows、Intel Core i7-14700F（20コア/28論理CPU）、CPU1スレッド。既存RFのn_jobs=Noneを含む19設定は保ち、threadpool_limits/OMP等でCPU1スレッドに制限。新規XGB/LGBはn_jobs=1、CatBoostは学習・推論ともthread_count=1です。バージョンはpandas2.2.3、numpy2.5.5、scipy1.18.1、scikit-learn1.6.1、matplotlib3.10.8、XGBoost3.4.1、LightGBM4.7.0、CatBoost1.2.10、threadpoolctl3.8.0。新規ライブラリと必要依存を導入し、既存パッケージは全て初期freezeからバージョン不変、pip check合格、requirementsへ実使用バージョンを記録しました。
+
+6単体テスト（Fold中央値/カテゴリRare/内外漏洩検出/指標と同点/float32保存精度/指定条件と重複除外）が合格。独立検証は全21条件・18,711行OOFを再採点し、全保存モデルから再予測、25内側分割・3564行内側OOFを再構成し、メタ入力行列のSHA256まで一致しました。外側検証IDが内側学習・補完・メタfitに入らないことを検査しました。独立検証の追加分類器fitは0です。全画像の整合性と主要3枚の表示も確認しました。
+
+| 区分 | 分類器fit | 木数 |
+|---|---:|---:|
+| DT/RF基準再現 | 10 | 505 |
+| Exp016 GB | 15 | 4,500 |
+| Exp017 XGB | 20 | 5,000 |
+| Exp018 LGB | 15 | 4,500 |
+| Exp019 CatBoost | 30 | 19,500 |
+| Exp020 ベース内側125＋外側25＋メタ10 | 160 | 42,000 |
+| 合計 | **250** | **76,005** |
+
+名目23条件のうちGB/LightGBMの指定A重複2条件を再学習せず、実質21条件・105外側Fold評価です。実際のfit数は上表で、Stackingの内側・再学習・メタを含みます。記録された完了実行の所要時間合計は**564.359130秒（約9分24秒）**。CatBoostの再計測、Stackingのキャッシュ再集計を含み、ライブラリ導入・手動作業・初期診断中断の全時間は含みません。実際の学習時間はfit監査から別途追跡でき、キャッシュ再開でfitは重複していません。条件に割当てたStacking費用の合計をこの実時間に加算しません。
+
+### 実行・成果物・次の判断
+
+各モデルフォルダのexperiment_baseline.pyを既存venvのpythonで順に実行します。総合図は`models/Stacking/compare_models.py`、独立検証は`models/Stacking/verify_results.py`です。再開キャッシュは学習/検証ID・前処理・設定・学習正解ハッシュを照合し、一致しなければ停止します。分析成果物・モデルバイナリ・元データ・認証情報はGit対象外です。
+
+主要成果物：
+
+- exp016_references_*、exp016_gradientboosting_*、exp017_xgboost_*、exp018_lightgbm_*、exp019_catboost_*：各条件のdetails/summary/OOF/全設定・実効設定・前処理/重要度/木構造/曲線/警告/時間。
+- exp020_stacking_*：内側OOF、内外ID・中央値、分割確認、メタ係数、外側OOF、パラメータ、時間。
+- exp016_020_comparison_*：総合CSV、標準/調整/統合Accuracy、学習検証、Fold、fit/predict/サイズ、予測不一致/誤分類相関、重要度、学習過程、修正/悪化件数、Catカテゴリ、メタ係数の図。
+- exp016_020_verification.json、unit_tests.txt、environment.json、各実行ログ。各接頭辞のサブフォルダにモデルとfit監査。
+
+次に検証する候補は、標準/簡易比較とも扱いやすかったGradientBoostingと、今回唯一RFを超えたSoft Votingです。XGBoostは学習率を抑えると改善しましたが、追加探索は今回は行いません。新たな独立評価設計や確率品質を検討してから本人・Ownerが採用/提出可否を判断します。現時点で採用モデル確定・提出用CSV生成・Kaggle提出・mainマージ・既存タグ変更・Exp021以降は行っていません。
+
+今回の学習上の要点は、Boostingの逐次補正、モデルごとに異なるデフォルト容量/正則化、カテゴリ入力の効果がデータ依存であること、予測の違いが確率平均で一部相殺されること、Stackingには内外分離と追加費用が必要なことです。最高値は探索内での結果であり、未知性能の保証ではありません。
+
+技術説明の参照：[scikit-learn1.6.1 GB](https://scikit-learn.org/1.6/modules/generated/sklearn.ensemble.GradientBoostingClassifier.html)、[XGBoost公式パラメータ](https://xgboost.readthedocs.io/en/stable/parameter.html)、[LightGBM公式API](https://lightgbm.readthedocs.io/en/stable/pythonapi/lightgbm.LGBMClassifier.html)、[CatBoost公式共通設定](https://catboost.ai/docs/en/references/training-parameters/common)。使用バージョンの実際の値は保存JSONを優先します。
+
+実装/記録は各実験ブランチで分離してコミットし、直前の実験から順に派生しました。全5ブランチのPushとリモートSHA一致を確認後、Ownerへ直接報告し、受領まで確認して停止します。
