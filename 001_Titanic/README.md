@@ -1573,3 +1573,33 @@ Python3.12.10、Windows、Intel Core i7-14700F（20コア/28論理CPU）、CPU1�
 技術説明の参照：[scikit-learn1.6.1 GB](https://scikit-learn.org/1.6/modules/generated/sklearn.ensemble.GradientBoostingClassifier.html)、[XGBoost公式パラメータ](https://xgboost.readthedocs.io/en/stable/parameter.html)、[LightGBM公式API](https://lightgbm.readthedocs.io/en/stable/pythonapi/lightgbm.LGBMClassifier.html)、[CatBoost公式共通設定](https://catboost.ai/docs/en/references/training-parameters/common)。使用バージョンの実際の値は保存JSONを優先します。
 
 実装/記録は各実験ブランチで分離してコミットし、直前の実験から順に派生しました。全5ブランチのPushとリモートSHA一致を確認後、Ownerへ直接報告し、受領まで確認して停止します。
+
+
+## Exp020 Soft Voting提出準備（2026-12-11）
+
+本人およびKaggle Owner承認により、標準5モデルの均等Soft Votingを提出対象としました。採用済みExp012の実装は保持しています。
+
+- 実行：`.venv/Scripts/python.exe models/Stacking/main.py`（カレントディレクトリ非依存）。既存出力がある場合は学習前に停止し、上書きしません。
+- 既存6特徴量、Sexはmale=0/female=1。train全891件のみの中央値で補完し、test418件へ適用。train中央値はAge28、Fare14.4542（全項目JSON記録）。
+- RF=Exp012全19設定、GB=Exp016標準、XGB=Exp017標準、LGB=Exp018標準、CatBoost=Exp019数値標準。Exp020外側5Foldの全パラメータと25照合一致。各モデル20%、確率平均>0.5で生存、同点0。簡易調整条件やメタモデルは使いません。
+- CatBoostは自動learning_rate方針を保持し、全件時は0.009806999936699867、1000反復、深さ6、Plain、use_best_model=False。全モデルの指定値・実効値・環境・classes_は`analysis/exp020_submission_parameters.json`に保存。
+
+| モデル | 生存予測 | 死亡予測 |
+|---|---:|---:|
+| RandomForest | 133 | 285 |
+| GradientBoosting | 142 | 276 |
+| XGBoost | 143 | 275 |
+| LightGBM | 153 | 265 |
+| CatBoost | 141 | 277 |
+| Soft Voting | 136 | 282 |
+
+提出CSVは`submissions/exp020.csv`。418件、列はPassengerId/Survivedのみ、ID重複なし・test順序一致・欠損なし・予測0/1・各確率0〜1・平均と判定一致を検証しました。Exp012とは411件一致・7件不一致、死亡→生存5件、生存→死亡2件、変更率1.674641%。正解は不明なので変更の正否は断定しません。
+
+3単体テスト（確率平均と多数決の違い/0.5同点、classes_逆順、異常確率）合格。保存した5モデルから独立に再推論し、CSVの確率と判定を照合。RF単体は既存exp012.csvと全件一致。再実行の上書き防止も確認。既存766ファイル（データ/提出/分析）のSHA256不変。追加の検証fitは0、提出学習は5fit、実行約1.536秒。新規のLightGBM分岐通知は検証ログに保持。
+
+分析成果物は`analysis/exp020_submission_`接頭辞のparameters.json、predictions.csv（各乗客の元6特徴量/5確率/平均/最終判定/Exp012比較）、comparison.csv、validation.json、independent_verification.json、models.pkl。提出CSV・分析・モデルはGit除外です。
+
+元の探索実装SHA：86a523087f363d0e64efbb0856798bf463bba27b。
+提出モデル実装SHA：e27883cc4fa90f005ee5f3359100da425cfc4dfc、タグ：`titanic-exp020`。台帳の既存CV学習精度92.8731%・検証85.0706%・SD1.9157ポイントは維持し、全件fitの学習精度で上書きしていません。status=ready_to_submit、Kaggleスコア空欄。
+
+本人がKaggleへ手動アップロードし、Public Scoreを報告するまで待機します。同一CV反復による選択バイアスがあり、CV差+0.2241ポイントは未知データでの改善を保証しません。mainマージ・既存モデル変更・追加探索は実施していません。
