@@ -222,8 +222,9 @@ def stage_curves(model,name,a,b,ya,yb):
     rows=[]
     def add(n,pa,pb):
         def loss(y,p):
-            p=np.clip(p,1e-15,1-1e-15);y=np.asarray(y)
-            return float(-(y*np.log(p)+(1-y)*np.log1p(-p)).mean())
+            # float32を返すXGBoost等では手計算のclipとsklearnのclipが
+            # 異なり得る。最終指標と同じ関数・同じdtypeで一貫して採点する。
+            return float(log_loss(y,p,labels=[0,1]))
         rows.append({"iteration":n,"train_accuracy":(np.asarray(ya)==(pa>.5)).mean(),
                      "validation_accuracy":(np.asarray(yb)==(pb>.5)).mean(),
                      "train_log_loss":loss(ya,pa),"validation_log_loss":loss(yb,pb)})
