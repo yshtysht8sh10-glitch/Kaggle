@@ -62,7 +62,7 @@ def write_json(path, data):
 def environment():
     return {"python":platform.python_version(),"platform":platform.platform(),"processor":platform.processor(),
             "logical_cpu_count":os.cpu_count(),"cpu_only":True,"thread_policy":"1 for native libraries and threadpool_limits; RF n_jobs=None preserved",
-            "versions":{p:importlib.metadata.version(p) for p in ["numpy","pandas","scikit-learn","matplotlib","xgboost","lightgbm","catboost","threadpoolctl"]},
+            "versions":{p:importlib.metadata.version(p) for p in ["numpy","scipy","pandas","scikit-learn","matplotlib","xgboost","lightgbm","catboost","threadpoolctl"]},
             "threadpools":threadpool_info(),"model_size":"pickle protocol=5, no compression; mean bytes/Fold; preprocessing excluded for every ordinary model",
             "timing":"fit only; validation predict_proba only; curves/serialization/preprocessing excluded; same CPU thread limit"}
 
