@@ -1330,3 +1330,22 @@ analysis配下はすべてGit管理対象外。EDA接頭辞は`exp015_unused_fea
 - 実験ログ：timing.txt、execution.txt、unit_tests.txt、verification.txt。
 
 実装SHA：`9404d26d450ef333c14a7ec884ff327c191ca5dd`。台帳へ015・親014・completed・Kaggle空欄を追記し、READMEとは実装と分けた記録コミットで管理します。既存main.py・元データ・提出CSV・過去実験・既存タグ/ブランチ・Exp012の公開スコアを保持しました。採用モデル変更、Kaggle提出CSV生成、提出、mainマージ、指定外探索、Exp016以降は行っていません。PushとリモートSHA確認後、本人の継続指示に従いOwnerへ直接報告し、本人・Ownerの判断待ちで停止します。未解決の再現不一致はありません。
+
+
+## Exp016 GradientBoosting（2026-12-11）
+
+RandomForestは独立に作った木の確率を平均します。GradientBoostingは先行段階の誤差を補うように木を順次追加します。全20設定の意味はmodels/GradientBoosting/README.mdに記載しました。staged_predict_probaで全段階のAccuracy/LogLossを追加fitなしで計算し、検証曲線から最良反復を選んでいません。標準A(100/0.1)は重複再学習なし。標準のCVは84.3977%、500/0.03では84.7335%で、基準RFは上回りませんでした。AccuracyとLogLossの改善方向は一致するとは限りません。
+
+| 条件 | 区分 | 学習% | CV% | SD(pt) | 差(pt) | fit秒/Fold | 推論秒/Fold | bytes/Fold | RF差(pt) |
+|---|---|---|---|---|---|---|---|---|---|
+| standard | standard | 90.5445 | 84.3977 | 2.0036 | 6.1467 | 0.088688 | 0.001031 | 130652.6 | -0.4488 |
+| tuned_B | adjusted | 91.8071 | 83.8359 | 2.3819 | 7.9712 | 0.200178 | 0.001259 | 377934.2 | -1.0106 |
+| tuned_C | adjusted | 91.7230 | 84.7335 | 1.9766 | 6.9894 | 0.312770 | 0.001489 | 624579.8 | -0.1130 |
+
+親実験015、比較基準Exp006/012。全891件・既存6列・同じStratified5Fold(random_state42)・Fold内中央値・ddof=0。CPU1スレッド（RF n_jobs=Noneの19設定は維持しthreadpool制限）。条件内最高はtuned_C、CV84.73353838%、OOF84.73625140%。OOFは891人を重み付き集計、CVは5Fold平均で微小差があります。Kaggleスコアは未提出につき空欄です。
+
+実行：`001_Titanic/.venv/Scripts/python.exe 001_Titanic/models/GradientBoosting/experiment_baseline.py`。モデルの全設定/実効設定とバージョンは`analysis/exp016_gradientboosting_parameters.json`、Foldの中央値/ID/列/カテゴリ定義は`exp016_gradientboosting_preprocessing.json`に保存。モデルサイズはpickle protocol5・無圧縮のモデル単体（外部前処理除外）。重要度は各モデルの定義をimportance.csvに明記しており、モデル間の数値を同じ尺度の因果寄与とは比較しません。
+
+成果物：`exp016_gradientboosting_details.csv`、`summary.csv`、`oof.csv`、`learning_curves.csv`、`importance.csv`、`structure.csv`、`warnings.csv`、`parameters.json`、`preprocessing.json`、`timing.json`、`verification.txt`とaccuracy/learning_curves/importance画像。モデルと監査はanalysis/exp016_gradientboosting/配下に保存し、全てGit対象外。実装SHA `313b2b30998cb4768aa83b288c44bde9efb7dcac`、台帳/READMEは別コミット。fit監査集計 `{'wall_seconds': 4.739694999996573, 'actual_model_fits': 15, 'completed_model_fits': 15, 'internal_trees': 4500}`。テスト5件とOOF/集計/中央値の独立検証に合格しています。
+
+採用モデル/既存提出CSV/元データ/タグは保持し、提出用CSV生成・Kaggle提出・mainマージは行いません。同じCVでの探索的比較であり独立した未知性能を保証しません。5実験の連続実施が本人から承認されているため、総合結果のOwner報告までは次の指定実験へ進みます。
