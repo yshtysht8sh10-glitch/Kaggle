@@ -1369,3 +1369,22 @@ XGBoostは分岐評価に損失の勾配と二階微分（曲率）を使い、�
 成果物：`exp017_xgboost_details.csv`、`summary.csv`、`oof.csv`、`learning_curves.csv`、`importance.csv`、`structure.csv`、`warnings.csv`、`parameters.json`、`preprocessing.json`、`timing.json`、`verification.txt`とaccuracy/learning_curves/importance画像。モデルと監査はanalysis/exp017_xgboost/配下に保存し、全てGit対象外。実装SHA `fe04ef0dbd0052ea150869aacc6821adbce58b8e`、台帳/READMEは別コミット。fit監査集計 `{'wall_seconds': 3.316167500001029, 'actual_model_fits': 20, 'completed_model_fits': 20, 'internal_trees': 5000}`。テスト5件とOOF/集計/中央値の独立検証に合格しています。
 
 採用モデル/既存提出CSV/元データ/タグは保持し、提出用CSV生成・Kaggle提出・mainマージは行いません。同じCVでの探索的比較であり独立した未知性能を保証しません。5実験の連続実施が本人から承認されているため、総合結果のOwner報告までは次の指定実験へ進みます。
+
+
+## Exp018 LightGBM（2026-12-11）
+
+LightGBMは損失改善が大きい葉から分割するleaf-wise方式です。葉数31・最小葉サンプル20等は標準のまま。木ごとの実深さと葉数を保存しました。小規模Titanicでは高速化の恩恵は限られ、CPU1スレッドの実測で比較します。全ログをwarnings.csvへ保存し、No further splits with positive gainは制約下でそれ以上有利な分割が見つからない通知として確認します。EarlyStoppingの導入ではありません。標準100/0.1と指定Aは同じなので再学習しません。
+
+| 条件 | 区分 | 学習% | CV% | SD(pt) | 差(pt) | fit秒/Fold | 推論秒/Fold | bytes/Fold | RF差(pt) |
+|---|---|---|---|---|---|---|---|---|---|
+| standard | standard | 93.7707 | 83.1624 | 2.0593 | 10.6084 | 0.020731 | 0.001476 | 308912.2 | -1.6841 |
+| tuned_B | adjusted | 95.7910 | 82.7123 | 2.5676 | 13.0787 | 0.040403 | 0.003377 | 927150.2 | -2.1342 |
+| tuned_C | adjusted | 95.7629 | 83.1624 | 2.0593 | 12.6005 | 0.089906 | 0.005359 | 1542028.8 | -1.6841 |
+
+親実験017、比較基準Exp006/012。全891件・既存6列・同じStratified5Fold(random_state42)・Fold内中央値・ddof=0。CPU1スレッド（RF n_jobs=Noneの19設定は維持しthreadpool制限）。条件内最高はstandard、CV83.16238780%、OOF83.16498316%。OOFは891人を重み付き集計、CVは5Fold平均で微小差があります。Kaggleスコアは未提出につき空欄です。
+
+実行：`001_Titanic/.venv/Scripts/python.exe 001_Titanic/models/LightGBM/experiment_baseline.py`。モデルの全設定/実効設定とバージョンは`analysis/exp018_lightgbm_parameters.json`、Foldの中央値/ID/列/カテゴリ定義は`exp018_lightgbm_preprocessing.json`に保存。モデルサイズはpickle protocol5・無圧縮のモデル単体（外部前処理除外）。重要度は各モデルの定義をimportance.csvに明記しており、モデル間の数値を同じ尺度の因果寄与とは比較しません。
+
+成果物：`exp018_lightgbm_details.csv`、`summary.csv`、`oof.csv`、`learning_curves.csv`、`importance.csv`、`structure.csv`、`warnings.csv`、`parameters.json`、`preprocessing.json`、`timing.json`、`verification.txt`とaccuracy/learning_curves/importance画像。モデルと監査はanalysis/exp018_lightgbm/配下に保存し、全てGit対象外。実装SHA `e1596b08dfe0946eb6eaf90215f36961225ef523`、台帳/READMEは別コミット。fit監査集計 `{'wall_seconds': 9.808607900005882, 'actual_model_fits': 15, 'completed_model_fits': 15, 'internal_trees': 4500}`。テスト5件とOOF/集計/中央値の独立検証に合格しています。
+
+採用モデル/既存提出CSV/元データ/タグは保持し、提出用CSV生成・Kaggle提出・mainマージは行いません。同じCVでの探索的比較であり独立した未知性能を保証しません。5実験の連続実施が本人から承認されているため、総合結果のOwner報告までは次の指定実験へ進みます。
