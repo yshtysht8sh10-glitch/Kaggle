@@ -151,7 +151,8 @@ def configurations(experiment):
 
 def metrics(truth,proba):
     # 各モデルのpredictと同じく、確率同点はclasses_[0]へ。正解ラベルは採点時だけ。
-    prediction=(np.asarray(proba)>.5).astype(int)
+    proba=np.asarray(proba,dtype=np.float64)
+    prediction=(proba>.5).astype(int)
     tn,fp,fn,tp=confusion_matrix(truth,prediction,labels=[0,1]).ravel()
     return {"accuracy":accuracy_score(truth,prediction),"precision":precision_score(truth,prediction,zero_division=0),
             "recall":recall_score(truth,prediction,zero_division=0),"f1":f1_score(truth,prediction,zero_division=0),
@@ -224,7 +225,7 @@ def stage_curves(model,name,a,b,ya,yb):
         def loss(y,p):
             # float32を返すXGBoost等では手計算のclipとsklearnのclipが
             # 異なり得る。最終指標と同じ関数・同じdtypeで一貫して採点する。
-            return float(log_loss(y,p,labels=[0,1]))
+            return float(log_loss(y,np.asarray(p,dtype=np.float64),labels=[0,1]))
         rows.append({"iteration":n,"train_accuracy":(np.asarray(ya)==(pa>.5)).mean(),
                      "validation_accuracy":(np.asarray(yb)==(pb>.5)).mean(),
                      "train_log_loss":loss(ya,pa),"validation_log_loss":loss(yb,pb)})
@@ -238,7 +239,7 @@ def stage_curves(model,name,a,b,ya,yb):
             args={"iteration_range":(0,n)} if name=="XGBoost" else {"num_iteration":n}
             add(n,model.predict_proba(a,**args)[:,1],model.predict_proba(b,**args)[:,1])
     if rows:
-        np.testing.assert_allclose(rows[-1]["validation_log_loss"],log_loss(yb,model.predict_proba(b)[:,1]),rtol=1e-10,atol=1e-12)
+        np.testing.assert_allclose(rows[-1]["validation_log_loss"],log_loss(yb,np.asarray(model.predict_proba(b)[:,1],dtype=np.float64)),rtol=1e-10,atol=1e-12)
     return rows
 
 
@@ -288,7 +289,7 @@ def run_cv(experiment,configs,prefix=None):
             row.update({f"validation_{k}":v for k,v in mb.items()});details.append(row)
             for pid,actual,proba in zip(train.iloc[vi].PassengerId,y.iloc[vi],payload["valid_proba"]):
                 oof.append({"experiment":experiment,"model":name,"condition":condition,"fold":fold,"PassengerId":pid,
-                            "actual":actual,"probability":proba,"prediction":int(proba>.5)})
+                            "actual":actual,"probability":float(proba),"prediction":int(proba>.5)})
             preprocessing[f"{condition}_{fold}"]=info
             parameters[f"{condition}_{fold}"]={"specified":payload["params"],"resolved":payload["resolved_params"]}
             for warning in payload["warnings"]:warnings_rows.append(dict(condition=condition,fold=fold,**warning))
