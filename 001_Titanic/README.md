@@ -1388,3 +1388,25 @@ LightGBMは損失改善が大きい葉から分割するleaf-wise方式です。
 成果物：`exp018_lightgbm_details.csv`、`summary.csv`、`oof.csv`、`learning_curves.csv`、`importance.csv`、`structure.csv`、`warnings.csv`、`parameters.json`、`preprocessing.json`、`timing.json`、`verification.txt`とaccuracy/learning_curves/importance画像。モデルと監査はanalysis/exp018_lightgbm/配下に保存し、全てGit対象外。実装SHA `e1596b08dfe0946eb6eaf90215f36961225ef523`、台帳/READMEは別コミット。fit監査集計 `{'wall_seconds': 9.808607900005882, 'actual_model_fits': 15, 'completed_model_fits': 15, 'internal_trees': 4500}`。テスト5件とOOF/集計/中央値の独立検証に合格しています。
 
 採用モデル/既存提出CSV/元データ/タグは保持し、提出用CSV生成・Kaggle提出・mainマージは行いません。同じCVでの探索的比較であり独立した未知性能を保証しません。5実験の連続実施が本人から承認されているため、総合結果のOwner報告までは次の指定実験へ進みます。
+
+
+## Exp019 CatBoost（2026-12-11）
+
+Aは数値6列、BはSex/Pclassをカテゴリ扱い、CはEmbarked/Title/CabinDeck/TicketPrefixを追加するネイティブカテゴリ条件です。Exp015の行単位抽出と学習側だけのTicketPrefix Rare判定を再利用し、OHEはしません。カテゴリ欠損はUnknown、未知文字列も安全に扱います。CatBoostのカテゴリ統計とOrderedBoostingは別の仕組みで、実際のboosting_typeと自動learning_rateをget_all_params()でFold別記録します。標準はiterations/learning_rate未指定、簡易3条件はA数値入力だけに適用。eval_setをfitへ渡さず、use_best_modelによる検証最良木への切詰めも行っていません。
+
+| 条件 | 区分 | 学習% | CV% | SD(pt) | 差(pt) | fit秒/Fold | 推論秒/Fold | bytes/Fold | RF差(pt) |
+|---|---|---|---|---|---|---|---|---|---|
+| standard | standard | 89.7867 | 83.3865 | 2.3901 | 6.4003 | 0.846154 | 0.000958 | 946363.6 | -1.4600 |
+| tuned_A | adjusted | 85.4378 | 82.1524 | 1.5892 | 3.2854 | 0.080001 | 0.000783 | 107392.4 | -2.6941 |
+| tuned_B | adjusted | 92.8169 | 83.6112 | 1.8799 | 9.2057 | 0.269344 | 0.000976 | 310097.4 | -1.2353 |
+| tuned_C | adjusted | 92.6767 | 84.6212 | 2.4403 | 8.0556 | 0.437918 | 0.001122 | 512795.0 | -0.2253 |
+| categorical_B | categorical | 87.7100 | 82.9383 | 2.2506 | 4.7717 | 24.989488 | 0.001520 | 914755.8 | -1.9082 |
+| extended_C | categorical | 86.7284 | 83.1643 | 2.0771 | 3.5641 | 29.722821 | 0.001717 | 1105828.2 | -1.6823 |
+
+親実験018、比較基準Exp006/012。全891件・既存6列・同じStratified5Fold(random_state42)・Fold内中央値・ddof=0。CPU1スレッド（RF n_jobs=Noneの19設定は維持しthreadpool制限）。条件内最高はtuned_C、CV84.62117883%、OOF84.62401796%。OOFは891人を重み付き集計、CVは5Fold平均で微小差があります。Kaggleスコアは未提出につき空欄です。
+
+実行：`001_Titanic/.venv/Scripts/python.exe 001_Titanic/models/CatBoost/experiment_baseline.py`。モデルの全設定/実効設定とバージョンは`analysis/exp019_catboost_parameters.json`、Foldの中央値/ID/列/カテゴリ定義は`exp019_catboost_preprocessing.json`に保存。モデルサイズはpickle protocol5・無圧縮のモデル単体（外部前処理除外）。重要度は各モデルの定義をimportance.csvに明記しており、モデル間の数値を同じ尺度の因果寄与とは比較しません。
+
+成果物：`exp019_catboost_details.csv`、`summary.csv`、`oof.csv`、`learning_curves.csv`、`importance.csv`、`structure.csv`、`warnings.csv`、`parameters.json`、`preprocessing.json`、`timing.json`、`verification.txt`とaccuracy/learning_curves/importance画像。モデルと監査はanalysis/exp019_catboost/配下に保存し、全てGit対象外。実装SHA `cb07786a85d639f7a7ee70819c122841a88d2ac9`、台帳/READMEは別コミット。fit監査集計 `{'wall_seconds': 497.0301913000003, 'latest_invocation_wall_seconds': 47.31947349999973, 'invocation_wall_seconds': [449.71071780000057, 47.31947349999973], 'actual_model_fits': 30, 'completed_model_fits': 30, 'internal_trees': 19500}`。テスト5件とOOF/集計/中央値の独立検証に合格しています。
+
+採用モデル/既存提出CSV/元データ/タグは保持し、提出用CSV生成・Kaggle提出・mainマージは行いません。同じCVでの探索的比較であり独立した未知性能を保証しません。5実験の連続実施が本人から承認されているため、総合結果のOwner報告までは次の指定実験へ進みます。
