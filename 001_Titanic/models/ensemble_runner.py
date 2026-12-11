@@ -183,6 +183,18 @@ def fit_cached(model_name,config,a,b,ya,fold,folder,audit,info,context="outer"):
     if path.exists():
         with path.open("rb") as f:payload=pickle.load(f)
         assert payload["signature"]==signature,"既存キャッシュと条件が異なります。上書きせず停止します。"
+        # CatBoostの予測APIは学習時thread_countとは別に指定が必要。
+        # 既に学習済みなら追加fitなしで1スレッド推論を計測し直す。
+        if model_name=="CatBoost" and payload.get("prediction_thread_count")!=1:
+            fitted=payload["model"]
+            begin=perf_counter();prob=fitted.predict_proba(b,thread_count=1)[:,1];seconds=perf_counter()-begin
+            np.testing.assert_allclose(prob,payload["valid_proba"],atol=1e-14,rtol=1e-14)
+            payload.update(valid_proba=prob,train_proba=fitted.predict_proba(a,thread_count=1)[:,1],
+                           predict_seconds=seconds,prediction_thread_count=1)
+            with path.open("wb") as f:pickle.dump(payload,f,protocol=5)
+            for entry in audit:
+                if entry["key"]==key:entry.update(predict_seconds=seconds,prediction_thread_count=1)
+            write_json(folder.parent/"fit_audit.json",audit)
         return payload
     LIGHT_LOGGER.context=key
     if model_name=="LightGBM":
@@ -192,14 +204,15 @@ def fit_cached(model_name,config,a,b,ya,fold,folder,audit,info,context="outer"):
     audit.append(entry);write_json(folder.parent/"fit_audit.json",audit)
     with warnings.catch_warnings(record=True) as caught,threadpool_limits(limits=1):
         start=perf_counter();model.fit(a,ya);fit_seconds=perf_counter()-start
-        start=perf_counter();valid_proba=model.predict_proba(b)[:,1];predict_seconds=perf_counter()-start
-        train_proba=model.predict_proba(a)[:,1]
+        predict_args={"thread_count":1} if model_name=="CatBoost" else {}
+        start=perf_counter();valid_proba=model.predict_proba(b,**predict_args)[:,1];predict_seconds=perf_counter()-start
+        train_proba=model.predict_proba(a,**predict_args)[:,1]
     warning_rows=[{"category":w.category.__name__,"message":str(w.message)} for w in caught]
     assert model.classes_.tolist()==[0,1]
     assert np.isfinite(valid_proba).all() and ((valid_proba>=0)&(valid_proba<=1)).all()
     # 実際のpredictも確認。全モデルで確率平均とラベルの対応を確定する。
     with threadpool_limits(limits=1):
-        np.testing.assert_array_equal(model.predict(b).ravel(),(valid_proba>.5).astype(int))
+        np.testing.assert_array_equal(model.predict(b,**predict_args).ravel(),(valid_proba>.5).astype(int))
     resolved={}
     if model_name=="CatBoost":resolved=model.get_all_params();count=model.tree_count_
     elif model_name=="XGBoost":resolved=json.loads(model.get_booster().save_config());count=model.get_booster().num_boosted_rounds()
@@ -212,7 +225,8 @@ def fit_cached(model_name,config,a,b,ya,fold,folder,audit,info,context="outer"):
     payload={"signature":signature,"model":model,"train_proba":train_proba,"valid_proba":valid_proba,
              "fit_seconds":fit_seconds,"predict_seconds":predict_seconds,"model_bytes":len(model_bytes),
              "params":clean(model.get_params()),"resolved_params":clean(resolved),"tree_count":int(count),
-             "warnings":warning_rows,"lightgbm_logs":[r for r in LIGHT_LOGGER.rows if r["context"]==key]}
+             "warnings":warning_rows,"prediction_thread_count":1,
+             "lightgbm_logs":[r for r in LIGHT_LOGGER.rows if r["context"]==key]}
     with path.open("xb") as f:pickle.dump(payload,f,protocol=5)
     write_json(folder.parent/"fit_audit.json",audit)
     return payload
@@ -232,14 +246,15 @@ def stage_curves(model,name,a,b,ya,yb):
     if name=="GradientBoosting":
         for n,(pa,pb) in enumerate(zip(model.staged_predict_proba(a),model.staged_predict_proba(b)),1):add(n,pa[:,1],pb[:,1])
     elif name=="CatBoost":
-        for n,(pa,pb) in enumerate(zip(model.staged_predict_proba(a),model.staged_predict_proba(b)),1):add(n,pa[:,1],pb[:,1])
+        for n,(pa,pb) in enumerate(zip(model.staged_predict_proba(a,thread_count=1),model.staged_predict_proba(b,thread_count=1)),1):add(n,pa[:,1],pb[:,1])
     elif name in ["XGBoost","LightGBM"]:
         total=model.get_booster().num_boosted_rounds() if name=="XGBoost" else model.booster_.num_trees()
         for n in sorted(set([1,total]+list(range(10,total+1,10)))):
             args={"iteration_range":(0,n)} if name=="XGBoost" else {"num_iteration":n}
             add(n,model.predict_proba(a,**args)[:,1],model.predict_proba(b,**args)[:,1])
     if rows:
-        np.testing.assert_allclose(rows[-1]["validation_log_loss"],log_loss(yb,np.asarray(model.predict_proba(b)[:,1],dtype=np.float64)),rtol=1e-10,atol=1e-12)
+        args={"thread_count":1} if name=="CatBoost" else {}
+        np.testing.assert_allclose(rows[-1]["validation_log_loss"],log_loss(yb,np.asarray(model.predict_proba(b,**args)[:,1],dtype=np.float64)),rtol=1e-10,atol=1e-12)
     return rows
 
 
@@ -312,7 +327,12 @@ def run_cv(experiment,configs,prefix=None):
     write_json(OUTPUT/f"{prefix}_parameters.json",{"environment":environment(),"configs":configs,"parameters_by_fold":parameters})
     write_json(OUTPUT/f"{prefix}_preprocessing.json",preprocessing)
     draw_experiment(prefix,d,s,pd.DataFrame(curves),pd.DataFrame(imps))
-    write_json(OUTPUT/f"{prefix}_timing.json",{"wall_seconds":perf_counter()-started,"actual_model_fits":len(audit),
+    timing_path=OUTPUT/f"{prefix}_timing.json"
+    previous=json.loads(timing_path.read_text(encoding="utf-8")) if timing_path.exists() else {}
+    history=previous.get("invocation_wall_seconds",[previous["wall_seconds"]] if previous else [])
+    latest=perf_counter()-started;history.append(latest)
+    write_json(timing_path,{"wall_seconds":sum(history),"latest_invocation_wall_seconds":latest,
+               "invocation_wall_seconds":history,"actual_model_fits":len(audit),
                "completed_model_fits":sum(a["status"]=="completed" for a in audit),"internal_trees":sum(a.get("tree_count",0) for a in audit)})
     print(s.to_string(index=False));return d,s,p
 

@@ -34,6 +34,12 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual((r["tn"],r["fp"],r["fn"],r["tp"]),(2,0,1,1))
         self.assertEqual(r["accuracy"],.75)
 
+    def test_float32_probabilities_score_like_saved_float64(self):
+        values=np.array([.01,.37,.81,.999],dtype=np.float32)
+        before=runner.metrics([0,1,0,1],values)
+        after=runner.metrics([0,1,0,1],np.array([float(v) for v in values]))
+        self.assertEqual(before,after)
+
     def test_only_specified_comparisons_and_aliases(self):
         self.assertEqual([len(runner.configurations(e)[0]) for e in ["016","017","018","019"]],[3,4,3,6])
         self.assertEqual(runner.configurations("016")[1],{"tuned_A":"standard"})
