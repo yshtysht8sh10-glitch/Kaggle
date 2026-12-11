@@ -1349,3 +1349,23 @@ RandomForestは独立に作った木の確率を平均します。GradientBoosti
 成果物：`exp016_gradientboosting_details.csv`、`summary.csv`、`oof.csv`、`learning_curves.csv`、`importance.csv`、`structure.csv`、`warnings.csv`、`parameters.json`、`preprocessing.json`、`timing.json`、`verification.txt`とaccuracy/learning_curves/importance画像。モデルと監査はanalysis/exp016_gradientboosting/配下に保存し、全てGit対象外。実装SHA `313b2b30998cb4768aa83b288c44bde9efb7dcac`、台帳/READMEは別コミット。fit監査集計 `{'wall_seconds': 4.739694999996573, 'actual_model_fits': 15, 'completed_model_fits': 15, 'internal_trees': 4500}`。テスト5件とOOF/集計/中央値の独立検証に合格しています。
 
 採用モデル/既存提出CSV/元データ/タグは保持し、提出用CSV生成・Kaggle提出・mainマージは行いません。同じCVでの探索的比較であり独立した未知性能を保証しません。5実験の連続実施が本人から承認されているため、総合結果のOwner報告までは次の指定実験へ進みます。
+
+
+## Exp017 XGBoost（2026-12-11）
+
+XGBoostは分岐評価に損失の勾配と二階微分（曲率）を使い、葉の重み等へ正則化を加えるBoostingです。reg_alphaはL1、reg_lambdaはL2、gammaは分岐改善の下限、min_child_weightは子の最小Hessian合計です。これらは今回最適化せず、実効値をbooster.save_config()へ記録。objective=binary:logistic/eval_metric=logloss/device=cpu/n_jobs=1/random_state42を明示し、他は標準です。木の追加曲線は1本・10本刻み・最終本数で評価し、EarlyStoppingは使っていません。
+
+| 条件 | 区分 | 学習% | CV% | SD(pt) | 差(pt) | fit秒/Fold | 推論秒/Fold | bytes/Fold | RF差(pt) |
+|---|---|---|---|---|---|---|---|---|---|
+| standard | standard | 96.5205 | 82.3759 | 2.9811 | 14.1446 | 0.033962 | 0.001150 | 191939.8 | -2.4707 |
+| tuned_A | adjusted | 92.1153 | 84.5088 | 1.9199 | 7.6064 | 0.015591 | 0.001087 | 203563.2 | -0.3377 |
+| tuned_B | adjusted | 93.5463 | 84.5076 | 2.8949 | 9.0388 | 0.041535 | 0.001479 | 567179.6 | -0.3390 |
+| tuned_C | adjusted | 93.5184 | 84.0581 | 3.1274 | 9.4603 | 0.066253 | 0.001932 | 941386.0 | -0.7884 |
+
+親実験016、比較基準Exp006/012。全891件・既存6列・同じStratified5Fold(random_state42)・Fold内中央値・ddof=0。CPU1スレッド（RF n_jobs=Noneの19設定は維持しthreadpool制限）。条件内最高はtuned_A、CV84.50881928%、OOF84.51178451%。OOFは891人を重み付き集計、CVは5Fold平均で微小差があります。Kaggleスコアは未提出につき空欄です。
+
+実行：`001_Titanic/.venv/Scripts/python.exe 001_Titanic/models/XGBoost/experiment_baseline.py`。モデルの全設定/実効設定とバージョンは`analysis/exp017_xgboost_parameters.json`、Foldの中央値/ID/列/カテゴリ定義は`exp017_xgboost_preprocessing.json`に保存。モデルサイズはpickle protocol5・無圧縮のモデル単体（外部前処理除外）。重要度は各モデルの定義をimportance.csvに明記しており、モデル間の数値を同じ尺度の因果寄与とは比較しません。
+
+成果物：`exp017_xgboost_details.csv`、`summary.csv`、`oof.csv`、`learning_curves.csv`、`importance.csv`、`structure.csv`、`warnings.csv`、`parameters.json`、`preprocessing.json`、`timing.json`、`verification.txt`とaccuracy/learning_curves/importance画像。モデルと監査はanalysis/exp017_xgboost/配下に保存し、全てGit対象外。実装SHA `fe04ef0dbd0052ea150869aacc6821adbce58b8e`、台帳/READMEは別コミット。fit監査集計 `{'wall_seconds': 3.316167500001029, 'actual_model_fits': 20, 'completed_model_fits': 20, 'internal_trees': 5000}`。テスト5件とOOF/集計/中央値の独立検証に合格しています。
+
+採用モデル/既存提出CSV/元データ/タグは保持し、提出用CSV生成・Kaggle提出・mainマージは行いません。同じCVでの探索的比較であり独立した未知性能を保証しません。5実験の連続実施が本人から承認されているため、総合結果のOwner報告までは次の指定実験へ進みます。
