@@ -1732,3 +1732,29 @@ Soft VotingへのGB候補として500本/0.03は残りますが、単体Accuracy
 実装ファイル：models/GradientBoosting/experiment_learning_rate_n_estimators.py、verify_exp021.py、test_exp021.py。記録変更：README.md、experiments.csv。既存runner・main.py・requirementsは無変更。
 
 Git派生元：Exp020ブランチのf5ed41d49848fc46d431778dd7b54d5ee96ac6bb。実験上の親：Exp016。ブランチ：`titanic/gradientboosting/exp021-learning-rate-n-estimators`。実装SHA：b492a9ea88ed96555b9b38d3dc8722e87fe65756。実装と記録を別コミットにし、Push/リモート照合後にOwnerへ報告して受領確認まで行い、停止します。
+
+
+## Exp022 Gradient Boosting max_depth（2026-12-12）
+
+実験親Exp021、直前最良を基準に事前指定範囲だけ比較。最良は{"ccp_alpha": 0.0, "criterion": "friedman_mse", "init": null, "learning_rate": 0.03, "loss": "log_loss", "max_depth": 3, "max_features": null, "max_leaf_nodes": null, "min_impurity_decrease": 0.0, "min_samples_leaf": 1, "min_samples_split": 2, "min_weight_fraction_leaf": 0.0, "n_estimators": 500, "n_iter_no_change": null, "random_state": 42, "subsample": 1.0, "tol": 0.0001, "validation_fraction": 0.1, "verbose": 0, "warm_start": false}。
+CV 84.7335%、学習91.7230%、SD1.9766ポイント、差6.9894ポイント。RF比-0.1130ポイント。
+
+| 条件 | 木数 | 学習率 | 深さ | 葉最少 | 抽出率 | 候補特徴量 | 学習% | CV% | SD(pt) | 差(pt) | OOF LogLoss | 総ノード | fit秒/Fold | サイズKB |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| c002/single | 500 | 0.03 | 3 | 1 | 1.0 | None | 91.7230 | 84.7335 | 1.9766 | 6.9894 | 0.412695 | 35252 | 0.276554 | 624.580 |
+| c003/single | 500 | 0.03 | 4 | 1 | 1.0 | None | 94.8652 | 84.2841 | 2.4783 | 10.5811 | 0.430476 | 67336 | 0.356555 | 1086.654 |
+| c004/single | 500 | 0.03 | 5 | 1 | 1.0 | None | 97.1099 | 83.7236 | 3.0058 | 13.3864 | 0.461925 | 121978 | 0.456556 | 1873.603 |
+| c001/single | 500 | 0.03 | 2 | 1 | 1.0 | None | 86.9809 | 83.1636 | 2.1707 | 3.8173 | 0.410412 | 17184 | 0.220074 | 364.365 |
+| c005/single | 500 | 0.03 | 6 | 1 | 1.0 | None | 98.0359 | 82.2648 | 1.9191 | 15.7711 | 0.541803 | 206192 | 0.592563 | 3086.440 |
+| c008/single | 500 | 0.03 | 10 | 1 | 1.0 | None | 98.1200 | 82.1505 | 3.5417 | 15.9695 | 0.965337 | 750818 | 1.377834 | 10930.984 |
+| c007/single | 500 | 0.03 | 8 | 1 | 1.0 | None | 98.1200 | 81.5900 | 2.9788 | 16.5300 | 0.720132 | 450038 | 0.950790 | 6598.363 |
+| c000/single | 500 | 0.03 | 1 | 1 | 1.0 | None | 81.9304 | 81.4814 | 1.5080 | 0.4490 | 0.436821 | 7500 | 0.164769 | 224.897 |
+| c006/single | 500 | 0.03 | 7 | 1 | 1.0 | None | 98.1200 | 81.1431 | 1.6689 | 16.9770 | 0.625239 | 313980 | 0.738508 | 4638.778 |
+
+深さ3の基準再現。深いほど複雑さ/訓練適合が増えるがCVは単調増加しない。深さ1は個々の木に特徴量間の分岐相互作用を持たない加法的な補正で、浅すぎる制約も検証する。
+0.2ポイント以内の総ノード最少候補：c002。上位10は表の先頭10条件、詳細はexp022_gradientboosting_top10.csv。
+主実行49.825秒、実fit45回、内部木22500本。独立検証fit0。5FoldのID/補完/全設定/精度/OOF/木構造を照合し親実験の最良を再現。CPU1スレッド/既存版固定、ddof0/float64 round_trip読込。
+成果物analysis/exp022_gradientboosting_*:詳細/集計/上位/OOF/段階曲線/構造/葉分布/重要度/設定/選出/再現/独立検証/時間/候補ルール/図、サブフォルダに学習モデルとfit監査。分析/モデルはGit除外。
+実行: .venv/Scripts/python.exe models/GradientBoosting/experiment_max_depth.py。既存出力があれば停止し上書きしない。共通optimization_runnerを使用し、従来runner/採用mainは無変更。
+実装SHA df1235022280a3f6cf10e8f81451c85ff9158cc9。ブランチはtitanic/gradientboosting/exp022-max-depth（Exp026はexp026-grid-search）。記録は別コミット。
+同じCV反復による選択バイアスが残り、最高精度を未知性能改善や統計的有意差と扱わない。現行採用Exp012/最高Public0.77751維持。test利用/提出CSV/Kaggle提出/SoftVoting再構築/mainマージなし。
