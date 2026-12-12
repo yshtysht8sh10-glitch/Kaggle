@@ -2049,3 +2049,62 @@ OOFはPassengerIdで対応付け、Fold・正解も一致確認しました。�
 同一CV反復に加え、Exp021〜025の結果でExp026範囲を選んだ選択バイアスがあります。AのCV改善は未知性能改善・統計的有意差・Public Score更新を保証しません。現行採用Exp012と最高Public0.77751を維持し、採用/提出は本人・Owner判断待ち。未解決の計算不整合なし。Public/未知性能は未確認。
 翌日のXGBoost候補は、今回同様に学習率と反復数を事前定義し、木構造/正則化を順序立てて検証する方針をOwnerが検討することです。具体的探索範囲は本人承認前に確定せず、今回はXGBoostやExp027へ着手していません。
 成果物はanalysis/exp022〜exp026接頭辞。全条件/上位/OOF/学習過程/構造/葉分布/重要度/根分岐/設定/候補ルール/再現/独立検証/時間/図、Exp026には直積・局所熱図/相互作用/精度推移/既存モデル比較/全GBコスト図/最終候補JSON・OOF・RF比較。各枝で実装と記録を分離してPushし、リモートSHA一致を確認後Ownerへ直接一括報告して受領確認まで実施、停止します。
+
+
+## Exp026 候補AのKaggle提出準備（2026-12-12）
+
+本人/Owner承認により、CV最優先候補A（c034）を提出対象としました。候補B/Cのモデル生成はしていません。現行採用はExp012 RF、最高Public Score0.77751を維持します。
+
+実行：`.venv/Scripts/python.exe models/GradientBoosting/main.py`。カレントディレクトリ非依存、既存のexp026.csvまたは今回成果物があればfit前に停止し上書きしません。
+
+全5Foldの保存設定と完全一致した全20パラメータ：
+
+```json
+{
+  "ccp_alpha": 0.0,
+  "criterion": "friedman_mse",
+  "init": null,
+  "learning_rate": 0.05,
+  "loss": "log_loss",
+  "max_depth": 3,
+  "max_features": 6,
+  "max_leaf_nodes": null,
+  "min_impurity_decrease": 0.0,
+  "min_samples_leaf": 5,
+  "min_samples_split": 2,
+  "min_weight_fraction_leaf": 0.0,
+  "n_estimators": 200,
+  "n_iter_no_change": null,
+  "random_state": 42,
+  "subsample": 0.7,
+  "tol": 0.0001,
+  "validation_fraction": 0.1,
+  "verbose": 0,
+  "warm_start": false
+}
+```
+
+既存6特徴量を順序Pclass/Sex/Age/SibSp/Parch/Fareのまま使用。性別male0/female1、train全891件のみで補完値を確定しtest418件に適用。中央値：{"Pclass": 3.0, "Sex": 0.0, "Age": 28.0, "SibSp": 0.0, "Parch": 0.0, "Fare": 14.4542}。
+全891件で1fitし、200本（総ノード2758、総葉1479）のモデルを生成。classes_=[0,1]で生存クラス確率を選択、predictとの整合を確認。全件fitの学習Accuracy89.2256%は診断値でありCV値と混同せず、台帳の学習89.8707%/検証85.2947%/SD1.8775pt/差4.5760pt/OOF LogLoss0.397451を維持しました。
+
+**提出CSV：D:/working/kaggle/001_Titanic/submissions/exp026.csv**。生存142人、死亡276人。418行、ヘッダーPassengerId,Survived、ID順序/完全一致/重複なし/欠損なし/整数0・1/余分な列なし、確率0〜1・ラベル整合を検証済み。
+
+| 比較元 | 一致 | 不一致 | 一致率 | 死亡→生存 | 生存→死亡 |
+|---|---:|---:|---:|---:|---:|
+| exp001.csv | 369 | 49 | 88.2775% | 18 | 31 |
+| exp003.csv | 393 | 25 | 94.0191% | 12 | 13 |
+| exp004.csv | 397 | 21 | 94.9761% | 7 | 14 |
+| exp006.csv | 397 | 21 | 94.9761% | 10 | 11 |
+| exp012.csv | 401 | 17 | 95.9330% | 13 | 4 |
+| exp020.csv | 404 | 14 | 96.6507% | 10 | 4 |
+
+比較はPassengerIdで結合。test正解不明なので予測変更を精度改善とは断定しません。
+学習時間0.120312400秒、推論（predict_proba）0.001459100秒、スクリプト実行0.252921700秒。モデルサイズ253296バイト（pickle protocol5無圧縮のモデル単体・外部補完情報除外）、CPU1スレッド、既存venv/全ライブラリ版不変。
+全件fitの不純度ベース特徴量重要度：{"Pclass": 0.1374582096509296, "Sex": 0.411586824257223, "Age": 0.1590022336010315, "SibSp": 0.05891505458537775, "Parch": 0.011058906453376854, "Fare": 0.22197877145206132}。因果的寄与ではありません。
+
+4単体テスト（全20設定/学習中央値/形式・ID・整数・同点/classes_・異常確率）合格。独立検証は保存モデルを読み込み、保存補完値で独立変換して全確率・ラベル完全一致、木構造とファイルサイズも一致。既存1683ファイル（実験・データ・提出・分析）SHA256不変。再実行時の上書き防止も検証。独立検証fit0、最終fitは1回のみ。
+変更はmodels/GradientBoosting/main.py、test_submission.py、README.md、experiments.csvの4ファイル。既存実験runner/採用モデル無変更。analysis/exp026_submission_parameters.json、predictions.csv（元6特徴量/ID/ラベル/生存確率）、comparison.csv、validation.json、independent_verification.json、model.pklを保存。分析・モデル・提出CSVはGit除外。
+
+元の探索実装SHA：87e157b8022c8cdd07b7aecd515260a9c80f5b36。提出モデル実装SHA：7ff626c2e9ea4f7067e0f0033ca80a4a79052267。タグ`titanic-exp026`は提出モデル実装コミットを指します。台帳status=ready_to_submit、Kaggleスコア空欄、既存CV/条件/過去行を保持。記録は別コミット。
+
+同一CV反復探索の選択バイアスが残り、Kaggle Public Scoreと未知性能は未確認。本人による手動提出結果を待ちます。Kaggle自動提出・追加探索・SoftVoting再構築・mainマージ・Exp027/XGBoost着手なし。
