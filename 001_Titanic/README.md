@@ -2835,3 +2835,27 @@ Fold間SD、シード平均間SD、25Fold全体SDは別の尺度。候補を事�
 次回LightGBMでは今回の手順を参考に、標準条件の再現・学習率/木数・葉の制約・正則化の指定/実効値を区別する案を提案する。今回LightGBM実装やExp033には着手していない。
 
 仕様の参照：[XGBoost公式パラメータ](https://xgboost.readthedocs.io/en/stable/parameter.html)。実測は既存venvのXGBoost3.4.1を維持。
+
+
+## Exp033〜039 LightGBM：時間見積もりによる途中停止（2026-12-14）
+
+本人指示の累計30分制限に従い、Exp033の2条件完了後、新条件へ入る前に停止。Exp033全体およびExp034〜039は未完了。最良条件・候補A〜Dは未選定。探索範囲は変更していない。
+
+| 条件 | 木数 | 学習率 | 学習Accuracy | CV Accuracy | Fold SD | 警告件数 |
+|---|---:|---:|---:|---:|---:|---:|
+|c008|100|0.1|93.7707%|83.1624%|2.0593pt|475|
+|c017|300|0.05|95.7910%|82.7123%|2.5676pt|1398|
+
+実測runner累計13.554秒（fit合計0.598542秒）、実fit10回、内部木2000本。検証追加fit0。残りの最大272探索条件＋16追加CVモデル/シード条件に直近の最大条件処理時間を適用した保守的外挿は累計2856.731秒（47.61分）、残り約47.39分。これは実測所要時間ではなく条件数上限に基づく見積もりであり、確定時間ではない。残fit上限1440（全体上限1450）。主な既存処理は学習だけでなく診断曲線・独立再予測・保存等を含む。
+
+Exp018標準100/.1および300/.05のFold別Accuracy、OOFラベル・確率、前処理、全指定設定、木構造を再現。pickleおよびLightGBM native形式からの再予測は完全一致。CSVのみ既存atol=rtol=1e-14、拡大なし。500/.03の再現は未実施。
+
+LightGBM警告1873件を保存。警告だけを学習失敗とは扱わず、実際の木数は各Foldで指定100/300本と一致。警告種類：[LightGBM] [Warning] No further splits with positive gain, best gain: -inf。単体8件・既存runner回帰6件PASS、追加fitなし。
+
+既存4010ファイルSHA256・タグ不変を確認。モデル、元データ、提出CSV、既存台帳行・採用Exp012/Public0.77751は維持。test.csvの学習・分析利用、提出生成、Kaggle提出、SoftVoting、mainマージ、CatBoost/Exp040着手なし。
+
+成果物：`analysis/exp033_lightgbm_partial_details.csv`、`partial_summary.csv`、`partial_oof.csv`、`partial_structure.csv`、`partial_warnings.csv`、`partial_parameters.json`、`partial_preprocessing.json`、`partial_verification.json`、`time_budget.json`、`analysis/exp033_lightgbm/checkpoints.json`、各Fold保存モデル（pickle/native）・全ノードCSV。Git除外を維持。
+
+実装SHA：`715b266fcf6cb02a1df2025fb808555969acd9a8`。ブランチ：`titanic/lightgbm/exp033-learning-rate-n-estimators`。未完了のためexperiments.csvへcompleted行は追加しない。既存ファイルを上書きしない起動ガードにより、現状のスクリプト単純再実行は停止する。再開時は検証済みチェックポイントを維持した再開処理が必要。
+
+再開判断用の課題：保守的な時間見積もりの妥当性、または評価値・探索範囲を変えない診断/保存処理の効率化と再見積もり。時間制限や探索条件は無断で緩和していない。追加実験は停止し本人/Ownerの判断を待つ。
