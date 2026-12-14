@@ -3,6 +3,7 @@ import unittest
 import json
 import numpy as np
 import pandas as pd
+from unittest.mock import patch
 import optimization_runner as r
 
 
@@ -55,6 +56,19 @@ class OptimizationTests(unittest.TestCase):
     def test_duplicate_signature(self):
         base=r.original()["params"]
         self.assertEqual(r.key(base),r.key(dict(reversed(list(base.items())))))
+
+    def test_grid_generator_uses_ranked_pairs(self):
+        base=r.original()["params"]
+        changes={33:[{},dict(n_estimators=50,learning_rate=.01),dict(n_estimators=200,learning_rate=.03)],
+                 34:[{},dict(num_leaves=3,max_depth=2)],35:[{},dict(min_child_samples=1,min_child_weight=.01)],
+                 36:[{},dict(subsample=.5,colsample_bytree=.5,subsample_freq=1)],37:[{},dict(reg_alpha=.01,reg_lambda=.1)],38:[{},dict(min_split_gain=.01)]}
+        tables={}
+        for n,items in changes.items():
+            tables[n]=pd.DataFrame([dict(parameter_key=r.key(dict(base,**p)),mean_validation_accuracy=.9-i*.001,total_nodes=100+i,
+                std_validation_accuracy=.01,total_actual_trees=500,n_estimators=dict(base,**p)["n_estimators"],order=i) for i,p in enumerate(items)])
+        with patch.object(r,"read",side_effect=lambda name:tables[int(name[3:6])]):configs,rules=r.grid_candidates(39,base)
+        self.assertEqual(len(configs),96);self.assertEqual(len({r.key(p) for p in configs}),96)
+        self.assertIn(r.key(base),[r.key(p) for p in configs])
 
 
 if __name__=="__main__":unittest.main()

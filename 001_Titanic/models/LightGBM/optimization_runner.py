@@ -134,7 +134,7 @@ def verify_payload(payload,a,b,info,ya,path):
         np.testing.assert_array_equal(model.predict(b),payload["valid_proba"]>.5)
         # native形式からの再読み込みも独立して確認。pickleと同じ基準で完全一致。
         native=lgb.Booster(model_file=str(Path(path).with_suffix(".txt")))
-        np.testing.assert_array_equal(native.predict(b),payload["valid_proba"])
+        np.testing.assert_array_equal(native.predict(b,num_threads=1),payload["valid_proba"])
     assert model.classes_.tolist()==[0,1]
     assert model.booster_.num_trees()==payload["tree_count"]<=payload["params"]["n_estimators"]
     assert np.isfinite(payload["valid_proba"]).all() and ((payload["valid_proba"]>=0)&(payload["valid_proba"]<=1)).all()
@@ -183,16 +183,25 @@ def frames(details,oof):
 
 def run(n):
     started=perf_counter();name=prefix(n);folder=er.OUTPUT/name
-    if folder.exists():raise FileExistsError(f"既存成果物を保持: {folder}")
-    (folder/"models").mkdir(parents=True)
+    resume=folder.exists()
+    if resume and (er.OUTPUT/f"{name}_selection.json").exists():raise FileExistsError("完了済み実験は上書きしない")
+    (folder/"models").mkdir(parents=True,exist_ok=resume)
+    carried_seconds=13.554425099981017 if n==33 and resume else 0
+    profile=Counter()
+    def measured(label,func):
+        start=perf_counter();result=func();profile[label]+=perf_counter()-start;return result
     oldenv=json.loads((er.OUTPUT/"exp018_lightgbm_parameters.json").read_text(encoding="utf-8"))["environment"]
     env=er.environment();assert all(env["versions"][p]==v for p,v in oldenv["versions"].items())
     base=original()["params"] if n==33 else json.loads((er.OUTPUT/f"{prefix(n-1)}_selection.json").read_text(encoding="utf-8"))["best_parameters"]
     configs,rules=grid_candidates(n,base)
-    er.write_json(er.OUTPUT/f"{name}_candidate_rules.json",dict(base=base,rules=rules,grid_parameters=configs))
+    rule_path=er.OUTPUT/f"{name}_candidate_rules.json";request=dict(base=base,rules=rules,grid_parameters=configs)
+    if rule_path.exists():assert json.loads(rule_path.read_text(encoding="utf-8"))==er.clean(request)
+    else:er.write_json(rule_path,request)
     train,y,splits=er.data();prepared=[er.prepare(train.iloc[ti],train.iloc[vi]) for ti,vi in splits]
     prior=registry();details=[];oof=[];curves=[];imps=[];structures=[];diags=[];warns=[];checkpoints=[];checks=[];aliases=[];audit=[]
     parameters={};preprocessing={};index={};costs=[]
+    if (folder/"fit_audit.json").exists():audit=json.loads((folder/"fit_audit.json").read_text(encoding="utf-8"))
+    existing_fits=len(audit)
     baseline=[i for i,p in enumerate(configs) if ((p["n_estimators"],p["learning_rate"]) in [(100,.1),(300,.05),(500,.03)] if n==33 else key(p)==key(base))]
     execution=baseline+[i for i in range(len(configs)) if i not in baseline]
 
@@ -201,16 +210,17 @@ def run(n):
         if signature in index:
             aliases.append(dict(condition=cid,reuse_condition=index[signature],phase=role,parameters=params));return
         prior_seconds=sum(json.loads(p.read_text(encoding="utf-8"))["wall_seconds"] for p in er.OUTPUT.glob("exp03[3-9]_lightgbm_timing.json") if int(p.name[3:6])<n)
-        elapsed=perf_counter()-started
+        elapsed=carried_seconds+perf_counter()-started
         future={33:244+16,34:212+16,35:177+16,36:157+16,37:121+16,38:111+16,39:16}[n]
         estimate=prior_seconds+elapsed+(max(costs[-5:]) if costs else 0)*(remaining+future)
-        er.write_json(er.OUTPUT/f"{name}_time_budget.json",dict(prior_seconds=prior_seconds,current_seconds=elapsed,forecast_seconds=estimate,limit_seconds=1800))
-        if prior_seconds+elapsed>1800 or estimate>1800:raise RuntimeError("累計30分超の見込み。新条件に入らず停止し途中結果を保持。")
+        er.write_json(er.OUTPUT/f"{name}_{'resume_' if resume else ''}time_budget.json",dict(prior_seconds=prior_seconds,current_seconds=elapsed,forecast_seconds=estimate,limit_seconds=1800,policy="actual elapsed; finish current condition; estimate informative only"))
         begin=perf_counter();check_aliases(params);paths={}
         for fold,((ti,vi),(a,b,info)) in enumerate(zip(splits,prepared),1):
             path=folder/"models"/f"{cid}_fold{fold}.pkl";reused=signature in prior
             if reused:path=Path(prior[signature]["paths"][str(fold)]);payload=load(path)
             else:
+                total_fits=sum(len(json.loads(p.read_text(encoding="utf-8"))) for p in er.OUTPUT.glob("exp03[3-9]_lightgbm/fit_audit.json"))
+                assert total_fits<1450,"fit上限を超えて学習しない"
                 model=lgb.LGBMClassifier(**params);assert er.clean(model.get_params())==params
                 logger=er.LIGHT_LOGGER;logger.context=f"{name}/{cid}/{fold}";before=len(logger.rows)
                 lgb.register_logger(logger)
@@ -218,20 +228,30 @@ def run(n):
                     start=perf_counter();model.fit(a,y.iloc[ti]);fit_time=perf_counter()-start
                     start=perf_counter();pb=model.predict_proba(b)[:,1];predict_time=perf_counter()-start
                     pa=model.predict_proba(a)[:,1]
+                profile["model_fit_including_warning_callback"]+=fit_time
+                profile["validation_inference"]+=predict_time
+                warning_start=perf_counter()
                 logs=logger.rows[before:];resolved=native_parameters(model);assert_effective(params,resolved)
                 payload=dict(model=model,params=params,preprocessing=info,train_proba=pa,valid_proba=pb,fit_seconds=fit_time,
                     predict_seconds=predict_time,tree_count=model.booster_.num_trees(),model_bytes=len(pickle.dumps(model,protocol=5)),
                     resolved_params=er.clean(model.booster_.params),native_parameters=resolved,
                     target_sha256=hashlib.sha256(np.asarray(y.iloc[ti]).tobytes()).hexdigest(),
                     warnings=[dict(category=w.category.__name__,message=str(w.message)) for w in caught],lightgbm_logs=logs)
+                profile["warning_and_parameter_collection"]+=perf_counter()-warning_start
+                save_start=perf_counter()
                 model.booster_.save_model(str(path.with_suffix(".txt")))
                 with path.open("xb") as f:pickle.dump(payload,f,protocol=5)
+                profile["model_save"]+=perf_counter()-save_start
                 audit.append(dict(condition=cid,fold=fold,fit_seconds=fit_time,tree_count=payload["tree_count"]))
                 er.write_json(folder/"fit_audit.json",audit)
             payload=load(path);assert key(payload["params"])==signature
-            verify_payload(payload,a,b,info,y.iloc[ti],path)
+            measured("independent_reprediction",lambda:verify_payload(payload,a,b,info,y.iloc[ti],path))
             ma,mb=er.metrics(y.iloc[ti],payload["train_proba"]),er.metrics(y.iloc[vi],payload["valid_proba"])
-            trees,nodes=tree_records(payload["model"]);nodeframe=pd.DataFrame(nodes);nodeframe.to_csv(folder/f"{cid}_fold{fold}_nodes.csv",index=False)
+            trees,nodes=measured("tree_structure_analysis",lambda:tree_records(payload["model"]))
+            nodeframe=pd.DataFrame(nodes);nodepath=folder/f"{cid}_fold{fold}_nodes.csv"
+            if nodepath.exists():
+                pd.testing.assert_frame_equal(pd.read_csv(nodepath,float_precision="round_trip"),nodeframe,check_dtype=False)
+            else:measured("csv_json_output",lambda:nodeframe.to_csv(nodepath,index=False))
             leaf=nodeframe[nodeframe.is_leaf];split=nodeframe[~nodeframe.is_leaf]
             diags.append(dict(condition=cid,fold=fold,leaf_abs_mean=leaf.leaf_output.abs().mean(),leaf_abs_max=leaf.leaf_output.abs().max(),
                 zero_leaf_fraction=leaf.leaf_output.eq(0).mean(),min_leaf_samples=leaf.sample_count.min(),below_sample_limit_fraction=leaf.sample_count.lt(params["min_child_samples"]).mean(),
@@ -250,7 +270,7 @@ def run(n):
             details.append(row)
             for pid,truth,prob in zip(train.iloc[vi].PassengerId,y.iloc[vi],payload["valid_proba"]):oof.append(dict(condition=cid,fold=fold,PassengerId=int(pid),actual=int(truth),probability=float(prob),prediction=int(prob>.5)))
             with threadpool_limits(limits=1):
-                for stage in er.stage_curves(payload["model"],"LightGBM",a,b,y.iloc[ti],y.iloc[vi]):curves.append(dict(condition=cid,fold=fold,accuracy_gap=stage["train_accuracy"]-stage["validation_accuracy"],**stage))
+                for stage in measured("staged_diagnostic_curves",lambda:er.stage_curves(payload["model"],"LightGBM",a,b,y.iloc[ti],y.iloc[vi])):curves.append(dict(condition=cid,fold=fold,accuracy_gap=stage["train_accuracy"]-stage["validation_accuracy"],**stage))
             for method in ["split","gain"]:
                 for feature,value in zip(er.BASE,payload["model"].booster_.feature_importance(importance_type=method)):
                     imps.append(dict(condition=cid,fold=fold,feature=feature,method=method,importance=float(value)))
@@ -259,9 +279,12 @@ def run(n):
             preprocessing[f"{cid}_{fold}"]=info;paths[str(fold)]=str(path)
         index[signature]=cid;entry=dict(condition=cid,parameter_key=signature,paths=paths);checkpoints.append(entry);prior.setdefault(signature,entry)
         er.write_json(folder/"checkpoints.json",checkpoints)
-        pd.DataFrame(details).to_csv(er.OUTPUT/f"{name}_partial_details.csv",index=False)
+        pd.DataFrame(details).to_csv(er.OUTPUT/f"{name}_{'resume_' if resume else ''}partial_details.csv",index=False)
         costs.append(perf_counter()-begin)
         print(f"Exp{n} {cid}: CV={np.mean([r['validation_accuracy'] for r in details if r['condition']==cid]):.9f} params={ {k:params[k] for k in TARGETS} } reused={reused}",flush=True)
+        if prior_seconds+carried_seconds+perf_counter()-started>=1800:
+            er.write_json(er.OUTPUT/f"{name}_actual_time_stop.json",dict(elapsed=prior_seconds+carried_seconds+perf_counter()-started,completed_conditions=len(index),profile=profile))
+            raise RuntimeError("実測累計30分に到達。現在の条件を完了・保存して停止。")
 
     for position,ix in enumerate(execution):condition(ix,configs[ix],"grid",len(execution)-position)
     d,p,s=frames(details,oof);grid_best=select(s)[1];grid_params=json.loads(grid_best.parameter_key);grid_unique=len(index)
@@ -280,9 +303,9 @@ def run(n):
     er.write_json(er.OUTPUT/f"{name}_reproduction.json",dict(status="PASS",checks=checks,csv_atol=1e-14,csv_rtol=1e-14,raw_prediction_structure="exact",native_reload="exact"))
     er.write_json(er.OUTPUT/f"{name}_selection.json",dict(best=best.to_dict(),simple=simple.to_dict(),best_parameters=json.loads(best.parameter_key),simple_parameters=json.loads(simple.parameter_key),
         grid_best=grid_best.to_dict(),aliases=aliases,unique_conditions=len(index),grid_unique=grid_unique))
-    draw(n,d,s,pd.DataFrame(curves),pd.DataFrame(imps),pd.DataFrame(diags))
-    er.write_json(er.OUTPUT/f"{name}_timing.json",dict(wall_seconds=perf_counter()-started,actual_classifier_fits=len(audit),internal_trees=sum(x["tree_count"] for x in audit),
-        unique_conditions=len(index),reused_folds=int(d.reused.sum()),additional_verification_fits=0,aliases=aliases))
+    measured("graph_generation",lambda:draw(n,d,s,pd.DataFrame(curves),pd.DataFrame(imps),pd.DataFrame(diags)))
+    er.write_json(er.OUTPUT/f"{name}_timing.json",dict(wall_seconds=carried_seconds+perf_counter()-started,actual_classifier_fits=len(audit),internal_trees=sum(x["tree_count"] for x in audit),
+        unique_conditions=len(index),reused_folds=int(d.reused.sum()),additional_verification_fits=0,aliases=aliases,previous_fits_reused=existing_fits,new_fits=len(audit)-existing_fits,profile_seconds=profile,carried_seconds=carried_seconds))
     print(f"COMPLETE Exp{n}: {best.condition} CV={best.mean_validation_accuracy:.9f}, fits={len(audit)}",flush=True)
 
 
