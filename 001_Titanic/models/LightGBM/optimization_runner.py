@@ -59,7 +59,11 @@ def native_parameters(model):
 def assert_effective(params,resolved):
     for name in TARGETS:
         alias=ALIASES.get(name,"num_iterations" if name=="n_estimators" else name)
-        assert float(resolved[alias])==float(params[name]),(name,params[name],resolved[alias])
+        if isinstance(params[name],float):
+            # nativeモデルの設定欄は小数表示を丸める（例 .15000000000000002→.15）。
+            # 予測/CSVと同じ既存1e-14以内だけを許容し、許容幅は広げない。
+            np.testing.assert_allclose(float(resolved[alias]),params[name],atol=1e-14,rtol=1e-14)
+        else:assert float(resolved[alias])==float(params[name]),(name,params[name],resolved[alias])
     assert resolved["early_stopping_round"]=="0" and resolved["num_threads"]=="1"
     assert resolved["device_type"]=="cpu" and resolved["boosting"]=="gbdt"
 
@@ -189,7 +193,9 @@ def run(n):
     resume=folder.exists()
     if resume and (er.OUTPUT/f"{name}_selection.json").exists():raise FileExistsError("完了済み実験は上書きしない")
     (folder/"models").mkdir(parents=True,exist_ok=resume)
-    carried_seconds=13.554425099981017 if n==33 and resume else 0
+    resume_state=json.loads((folder/"resume_state.json").read_text(encoding="utf-8")) if (folder/"resume_state.json").exists() else {}
+    carried_seconds=resume_state.get("carried_seconds",13.554425099981017 if n==33 and resume else 0)
+    discarded_fits=resume_state.get("discarded_fits",[])
     profile=Counter()
     def measured(label,func):
         start=perf_counter();result=func();profile[label]+=perf_counter()-start;return result
@@ -224,7 +230,8 @@ def run(n):
             if reused:path=Path(prior[signature]["paths"][str(fold)]);payload=load(path)
             else:
                 total_fits=sum(len(json.loads(p.read_text(encoding="utf-8"))) for p in er.OUTPUT.glob("exp03[3-9]_lightgbm/fit_audit.json"))
-                assert total_fits<1450,"fit上限を超えて学習しない"
+                discarded_total=sum(len(json.loads(p.read_text(encoding="utf-8")).get("discarded_fits",[])) for p in er.OUTPUT.glob("exp03[3-9]_lightgbm/resume_state.json"))
+                assert total_fits+discarded_total<1450,"fit上限を超えて学習しない"
                 model=lgb.LGBMClassifier(**params);assert er.clean(model.get_params())==params
                 logger=er.LIGHT_LOGGER;logger.context=f"{name}/{cid}/{fold}";before=len(logger.rows)
                 lgb.register_logger(logger)
@@ -236,6 +243,8 @@ def run(n):
                 profile["validation_inference"]+=predict_time
                 warning_start=perf_counter()
                 logs=logger.rows[before:];resolved=native_parameters(model);assert_effective(params,resolved)
+                # Pythonから渡した実際の値は丸め前も保持して完全照合する。
+                assert er.clean(model.booster_.params["learning_rate"])==params["learning_rate"]
                 payload=dict(model=model,params=params,preprocessing=info,train_proba=pa,valid_proba=pb,fit_seconds=fit_time,
                     predict_seconds=predict_time,tree_count=model.booster_.num_trees(),model_bytes=len(pickle.dumps(model,protocol=5)),
                     resolved_params=er.clean(model.booster_.params),native_parameters=resolved,
@@ -294,7 +303,9 @@ def run(n):
     d,p,s=frames(details,oof);grid_best=select(s)[1];grid_params=json.loads(grid_best.parameter_key);grid_unique=len(index)
     if n==39:
         local=local_candidates(grid_params)
-        er.write_json(er.OUTPUT/f"{name}_local_rules.json",dict(grid_best=grid_params,local_parameters=local,rounding="floor(x+0.5), min1"))
+        local_path=er.OUTPUT/f"{name}_local_rules.json";local_request=dict(grid_best=grid_params,local_parameters=local,rounding="floor(x+0.5), min1")
+        if local_path.exists():assert json.loads(local_path.read_text(encoding="utf-8"))==er.clean(local_request)
+        else:er.write_json(local_path,local_request)
         for i,params in enumerate(local,len(configs)):condition(i,params,"local",len(local)-(i-len(configs)))
         d,p,s=frames(details,oof)
     s,best,simple=select(s)
@@ -310,7 +321,8 @@ def run(n):
         grid_best=grid_best.to_dict(),aliases=aliases,unique_conditions=len(index),grid_unique=grid_unique))
     profile["csv_json_output"]+=perf_counter()-export_start
     measured("graph_generation",lambda:draw(n,d,s,pd.DataFrame(curves),pd.DataFrame(imps),pd.DataFrame(diags)))
-    er.write_json(er.OUTPUT/f"{name}_timing.json",dict(wall_seconds=carried_seconds+perf_counter()-started,actual_classifier_fits=len(audit),internal_trees=sum(x["tree_count"] for x in audit),
+    er.write_json(er.OUTPUT/f"{name}_timing.json",dict(wall_seconds=carried_seconds+perf_counter()-started,actual_classifier_fits=len(audit)+len(discarded_fits),successful_fits=len(audit),discarded_fits=discarded_fits,internal_trees=sum(x["tree_count"] for x in audit),
+        internal_trees_scope="successfully saved models; discarded fit tree count unavailable" if discarded_fits else "all fits",
         unique_conditions=len(index),reused_folds=int(d.reused.sum()),additional_verification_fits=0,aliases=aliases,previous_fits_reused=existing_fits,new_fits=len(audit)-existing_fits,profile_seconds=profile,carried_seconds=carried_seconds))
     print(f"COMPLETE Exp{n}: {best.condition} CV={best.mean_validation_accuracy:.9f}, fits={len(audit)}",flush=True)
 

@@ -44,6 +44,13 @@ class OptimizationTests(unittest.TestCase):
         self.assertEqual(sum(t["nodes"] for t in trees),len(nodes))
         r.assert_effective(old["params"],r.native_parameters(old["model"]))
 
+    def test_native_decimal_display_without_expanding_tolerance(self):
+        params=r.original()["params"].copy();params["learning_rate"]=.1*1.5
+        native=r.native_parameters(r.original()["model"]);native["learning_rate"]="0.15"
+        r.assert_effective(params,native)
+        native["learning_rate"]="0.150001"
+        with self.assertRaises(AssertionError):r.assert_effective(params,native)
+
     def test_baseline_regression_no_fit(self):
         train,y,splits=r.er.data()
         for cid in ["standard","tuned_B","tuned_C"]:

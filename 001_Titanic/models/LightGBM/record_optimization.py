@@ -46,6 +46,8 @@ def record(number):
              f"Exp018標準差={(best['mean_validation_accuracy']-.8316238779737619)*100:+.4f}pt。{hypothesis} {LIMITATION}")
     if number==39:
         notes += " 最終候補・追加CV分割・補完性はexp039_final_candidates.json/seed_stability_summary.csv/complementarity.csvを参照。"
+        if timing.get("discarded_fits"):
+            notes += " native学習率の小数表示照合で保存前破棄1fitを実fit数に含む。指定値・backend入力値は完全一致、native表示は既存1e-14以内。予測許容幅・探索範囲は変更なし。内部木数は保存成功分であり、破棄1fitの木数は取得不能。"
     path = root/"experiments.csv"
     old = path.read_text(encoding="utf-8")
     rows = list(csv.DictReader(io.StringIO(old)))
