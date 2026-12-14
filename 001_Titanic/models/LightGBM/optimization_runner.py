@@ -22,6 +22,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import lightgbm as lgb
 from threadpoolctl import threadpool_limits
+from staged_diagnostics import staged_curves
 
 # 候補列挙、JSON、CSV往復、ヒートマップは既存の検証済み処理を再利用する。
 common=er.load_module("xgb_optimization_reference",Path(__file__).resolve().parents[1]/"XGBoost/optimization_runner.py")
@@ -214,6 +215,7 @@ def run(n):
         future={33:244+16,34:212+16,35:177+16,36:157+16,37:121+16,38:111+16,39:16}[n]
         estimate=prior_seconds+elapsed+(max(costs[-5:]) if costs else 0)*(remaining+future)
         er.write_json(er.OUTPUT/f"{name}_{'resume_' if resume else ''}time_budget.json",dict(prior_seconds=prior_seconds,current_seconds=elapsed,forecast_seconds=estimate,limit_seconds=1800,policy="actual elapsed; finish current condition; estimate informative only"))
+        if prior_seconds+elapsed>=1800:raise RuntimeError("実測累計30分。新しい条件を開始せず停止。")
         begin=perf_counter();check_aliases(params);paths={}
         for fold,((ti,vi),(a,b,info)) in enumerate(zip(splits,prepared),1):
             path=folder/"models"/f"{cid}_fold{fold}.pkl";reused=signature in prior
@@ -270,7 +272,7 @@ def run(n):
             details.append(row)
             for pid,truth,prob in zip(train.iloc[vi].PassengerId,y.iloc[vi],payload["valid_proba"]):oof.append(dict(condition=cid,fold=fold,PassengerId=int(pid),actual=int(truth),probability=float(prob),prediction=int(prob>.5)))
             with threadpool_limits(limits=1):
-                for stage in measured("staged_diagnostic_curves",lambda:er.stage_curves(payload["model"],"LightGBM",a,b,y.iloc[ti],y.iloc[vi])):curves.append(dict(condition=cid,fold=fold,accuracy_gap=stage["train_accuracy"]-stage["validation_accuracy"],**stage))
+                for stage in measured("staged_diagnostic_curves",lambda:staged_curves(payload["model"],a,b,y.iloc[ti],y.iloc[vi],nodes)):curves.append(dict(condition=cid,fold=fold,accuracy_gap=stage["train_accuracy"]-stage["validation_accuracy"],**stage))
             for method in ["split","gain"]:
                 for feature,value in zip(er.BASE,payload["model"].booster_.feature_importance(importance_type=method)):
                     imps.append(dict(condition=cid,fold=fold,feature=feature,method=method,importance=float(value)))
@@ -294,6 +296,7 @@ def run(n):
         for i,params in enumerate(local,len(configs)):condition(i,params,"local",len(local)-(i-len(configs)))
         d,p,s=frames(details,oof)
     s,best,simple=select(s)
+    export_start=perf_counter()
     for frame,suffix in [(d,"details"),(p,"oof"),(s,"summary"),(s.head(10),"top10"),(pd.DataFrame(curves),"learning_curves"),
                          (pd.DataFrame(imps),"importance"),(pd.DataFrame(structures),"structure"),(pd.DataFrame(diags),"leaf_diagnostics"),
                          (pd.DataFrame(warns,columns=["condition","fold","category","message","count"]),"warnings")]:frame.to_csv(er.OUTPUT/f"{name}_{suffix}.csv",index=False)
@@ -303,6 +306,7 @@ def run(n):
     er.write_json(er.OUTPUT/f"{name}_reproduction.json",dict(status="PASS",checks=checks,csv_atol=1e-14,csv_rtol=1e-14,raw_prediction_structure="exact",native_reload="exact"))
     er.write_json(er.OUTPUT/f"{name}_selection.json",dict(best=best.to_dict(),simple=simple.to_dict(),best_parameters=json.loads(best.parameter_key),simple_parameters=json.loads(simple.parameter_key),
         grid_best=grid_best.to_dict(),aliases=aliases,unique_conditions=len(index),grid_unique=grid_unique))
+    profile["csv_json_output"]+=perf_counter()-export_start
     measured("graph_generation",lambda:draw(n,d,s,pd.DataFrame(curves),pd.DataFrame(imps),pd.DataFrame(diags)))
     er.write_json(er.OUTPUT/f"{name}_timing.json",dict(wall_seconds=carried_seconds+perf_counter()-started,actual_classifier_fits=len(audit),internal_trees=sum(x["tree_count"] for x in audit),
         unique_conditions=len(index),reused_folds=int(d.reused.sum()),additional_verification_fits=0,aliases=aliases,previous_fits_reused=existing_fits,new_fits=len(audit)-existing_fits,profile_seconds=profile,carried_seconds=carried_seconds))

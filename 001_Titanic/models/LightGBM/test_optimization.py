@@ -70,5 +70,25 @@ class OptimizationTests(unittest.TestCase):
         self.assertEqual(len(configs),96);self.assertEqual(len({r.key(p) for p in configs}),96)
         self.assertIn(r.key(base),[r.key(p) for p in configs])
 
+    def test_cumulative_diagnostics_match_saved_stages(self):
+        from staged_diagnostics import staged_curves
+        train,y,splits=r.er.data();ti,vi=splits[0];a,b,_=r.er.prepare(train.iloc[ti],train.iloc[vi])
+        saved=r.read("exp018_lightgbm_learning_curves.csv")
+        for cid in ["standard","tuned_B","tuned_C"]:
+            model=r.load(r.er.OUTPUT/f"exp018_lightgbm/models/{cid}_outer_fold1.pkl")["model"]
+            result=pd.DataFrame(staged_curves(model,a,b,y.iloc[ti],y.iloc[vi],r.tree_records(model)[1]))
+            old=saved[(saved.condition==cid)&(saved.fold==1)]
+            np.testing.assert_array_equal(result.iteration,old.iteration)
+            for col in ["train_accuracy","validation_accuracy"]:np.testing.assert_array_equal(result[col],old[col])
+            for col in ["train_log_loss","validation_log_loss"]:np.testing.assert_allclose(result[col],old[col],atol=1e-14,rtol=1e-14)
+
+    def test_resume_models_not_modified(self):
+        import hashlib
+        from pathlib import Path
+        manifest=json.loads((r.er.OUTPUT/"exp033_resume_archive/manifest.json").read_text(encoding="utf-8"))
+        for name,digest in manifest.items():
+            if "exp033_lightgbm/models/" in name.replace("\\","/"):
+                self.assertEqual(hashlib.sha256(Path(name).read_bytes()).hexdigest(),digest)
+
 
 if __name__=="__main__":unittest.main()
