@@ -24,6 +24,11 @@ def draw_nodes(n):
     for ax,values,label in zip(axes,[samples,outputs,hessians,gains],["Leaf headcount (approximate constraint)","Absolute leaf output","Leaf weight (Hessian sum when available)","Split gain"]):
         ax.boxplot(values,showfliers=False,tick_labels=s.condition);ax.tick_params(axis="x",rotation=90);ax.set(ylabel=label,title=f"Exp{n}")
     r.er.save(fig,f"{name}_node_distribution")
+    if n==37:
+        leaf=r.read(f"{name}_leaf_diagnostics.csv").groupby("condition").mean(numeric_only=True)
+        merged=s.merge(leaf,on="condition")
+        for metric in ["zero_leaf_fraction","leaf_abs_max","leaf_abs_mean"]:
+            r.heatmap(merged,"reg_alpha","reg_lambda",metric,f"L1/L2: {metric}",f"{name}_{metric}_heatmap")
     trees=r.read(f"{name}_structure.csv")
     if n==34:
         fig,ax=plt.subplots(figsize=(9,6))

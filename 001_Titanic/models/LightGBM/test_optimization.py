@@ -18,6 +18,12 @@ class OptimizationTests(unittest.TestCase):
         for value in [.5,.7,.8,.9,1]:
             self.assertEqual(r.sampling(dict(subsample=value))["subsample_freq"],int(value<1))
 
+    def test_numeric_default_representation_keeps_baseline(self):
+        base=r.original()["params"]
+        for n in range(33,39):
+            configs,_=r.grid_candidates(n,base)
+            self.assertIn(r.key(base),[r.key(p) for p in configs])
+
     def test_alias_rejected(self):
         r.check_aliases(r.original()["params"])
         for name,alias in r.ALIASES.items():

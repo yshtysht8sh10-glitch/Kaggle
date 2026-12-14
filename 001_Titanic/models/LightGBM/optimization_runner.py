@@ -85,7 +85,9 @@ def grid_candidates(n,base):
     if n<39:
         names=list(SEARCH[n]);configs=[]
         for values in product(*SEARCH[n].values()):
-            p=dict(base,**dict(zip(names,values)))
+            # 0と0.0等は同じ指定値。基準と等しい値は元の表現を保ち、
+            # JSONキーの型表現だけで基準条件や再利用を見失わないようにする。
+            p=dict(base,**{name:base[name] if base[name]==value else value for name,value in zip(names,values)})
             if n==34 and p["max_depth"]>0 and p["num_leaves"]>2**p["max_depth"]:continue
             if n==36:p=sampling(p)
             configs.append(p)
@@ -315,13 +317,15 @@ def run(n):
 
 def draw(n,d,s,curves,imp,diags):
     name=prefix(n);order=s.sort_values("order");x=np.arange(len(order))
+    axis_names=list(SEARCH[n]) if n<39 else []
+    labels=[str(json.loads(p)[axis_names[0]]) for p in order.parameter_key] if len(axis_names)==1 else order.condition
     for metric in ["accuracy","std_validation_accuracy","accuracy_gap","warning_count"]:
         fig,ax=plt.subplots(figsize=(12,5))
         if metric=="accuracy":
             ax.plot(x,order.mean_train_accuracy,"o--",label="Train");ax.errorbar(x,order.mean_validation_accuracy,yerr=order.std_validation_accuracy,fmt="o-",label="CV +/- SD")
             ax.axhline(.8484652564183038,ls=":",color="black",label="RF Exp012")
         else:ax.plot(x,order[metric],"o-",label=metric)
-        ax.set_xticks(x,order.condition,rotation=90);ax.set(xlabel="Predefined condition (summary CSV)",ylabel=metric,title=name);ax.legend();er.save(fig,f"{name}_{metric}")
+        ax.set_xticks(x,labels,rotation=90);ax.set(xlabel=axis_names[0] if len(axis_names)==1 else "Predefined condition (summary CSV)",ylabel=metric,title=name);ax.legend();er.save(fig,f"{name}_{metric}")
     axes=list(SEARCH[n]) if n<39 else []
     if len(axes)==2:
         for metric in ["mean_validation_accuracy","mean_train_accuracy","std_validation_accuracy","accuracy_gap","oof_log_loss","mean_fit_seconds"]:
@@ -346,6 +350,11 @@ def draw(n,d,s,curves,imp,diags):
     er.save(fig,f"{name}_learning_curves")
     root=read(f"{name}_structure.csv").groupby(["condition","root_feature"]).size().unstack(fill_value=0)
     root.to_csv(er.OUTPUT/f"{name}_root_distribution.csv")
+    if n==38:
+        ordered=s.sort_values("min_split_gain");fig,axs=plt.subplots(1,3,figsize=(15,5))
+        for ax,metric in zip(axs,["total_nodes","total_actual_trees","warning_count"]):
+            ax.plot(ordered.min_split_gain,ordered[metric],"o-");ax.set(xlabel="min_split_gain",ylabel=metric,title=name)
+        er.save(fig,f"{name}_gain_complexity_actual_trees")
     if n==39:
         rules=json.loads((er.OUTPUT/f"{name}_local_rules.json").read_text(encoding="utf-8"));lookup={r.parameter_key:r for r in s.itertuples()}
         local=pd.DataFrame([dict(n_estimators=p["n_estimators"],learning_rate=p["learning_rate"],accuracy=lookup[key(p)].mean_validation_accuracy) for p in rules["local_parameters"]])
