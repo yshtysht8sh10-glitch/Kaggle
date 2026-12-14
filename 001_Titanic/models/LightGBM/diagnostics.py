@@ -7,9 +7,10 @@ from time import perf_counter
 import optimization_runner as r
 
 
-def draw_nodes(n):
+def draw_nodes(n,record_time=True):
     started=perf_counter()
     name=r.prefix(n);s=r.read(f"{name}_summary.csv").sort_values("order")
+    best_condition=r.select(s)[1].condition
     samples=[];outputs=[];hessians=[];gains=[];stats=[]
     for row in s.itertuples():
         nodes=pd.concat([pd.read_csv(r.er.OUTPUT/name/f"{row.condition}_fold{fold}_nodes.csv",float_precision="round_trip") for fold in range(1,6)])
@@ -37,7 +38,7 @@ def draw_nodes(n):
         r.er.save(fig,f"{name}_leaves_depth")
         # graphviz不要の自作配置。全ノードの条件・人数・葉出力を表示する。
         checkpoints=json.loads((r.er.OUTPUT/name/"checkpoints.json").read_text(encoding="utf-8"))
-        for cid in list(dict.fromkeys([s.iloc[0].condition,s.iloc[-1].condition])):
+        for cid in list(dict.fromkeys([best_condition,s.iloc[-1].condition])):
             entry=next(x for x in checkpoints if x["condition"]==cid)
             model=r.load(entry["paths"]["1"])["model"];tree=model.booster_.dump_model()["tree_info"][0]["tree_structure"]
             fig,ax=plt.subplots(figsize=(20,12));leaf_counter=[0]
@@ -50,9 +51,10 @@ def draw_nodes(n):
                 ax.text(x,-depth,f"{r.er.BASE[node['split_feature']]} <= {node['threshold']}\ngain={node['split_gain']:.3g}, n={node.get('internal_count','NA')}",ha="center",fontsize=7,bbox=dict(boxstyle="round",fc="#cfe2f3"));return x
             positions(tree);ax.axis("off");ax.set_title(f"{name}/{cid} Fold1 tree0 (actual trained structure)");r.er.save(fig,f"{name}_{cid}_representative_tree")
         xgb=r.read("exp031_xgboost_structure.csv");xgb=xgb[xgb.condition=="c003"]
-        fig,ax=plt.subplots(figsize=(9,6));best=trees[trees.condition==s.iloc[0].condition]
+        fig,ax=plt.subplots(figsize=(9,6));best=trees[trees.condition==best_condition]
         ax.scatter(best.leaves,best.depth,alpha=.2,label="LGB best");ax.scatter(xgb.leaves,xgb.depth,alpha=.2,label="XGB candidateA")
         ax.set(xlabel="Actual leaves",ylabel="Actual depth",title="Leaf-wise / depth-wise under different selected settings");ax.legend();r.er.save(fig,f"{name}_xgb_structure_comparison")
+    if not record_time:return
     timing_path=r.er.OUTPUT/f"{name}_timing.json"
     timing=json.loads(timing_path.read_text(encoding="utf-8"));seconds=perf_counter()-started
     timing["supplementary_diagnostic_seconds"]=seconds;timing["wall_seconds"]+=seconds
