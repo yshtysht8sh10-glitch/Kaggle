@@ -36,6 +36,9 @@ def verify(number):
             for key,value in runner.er.metrics(y.iloc[vi],payload["valid_proba"]).items():
                 np.testing.assert_allclose(row[f"validation_{key}"],value,atol=1e-14,rtol=1e-14)
             trees,nodes = runner.tree_records(payload["model"])
+            assert all(t["leaves"]<=payload["params"]["num_leaves"] for t in trees)
+            if payload["params"]["max_depth"]>0:
+                assert all(t["depth"]<=payload["params"]["max_depth"] for t in trees)
             stored = structures
             stored = stored[(stored.condition==cid)&(stored.fold==fold)]
             assert stored.sha256.tolist() == [t["sha256"] for t in trees]

@@ -24,6 +24,15 @@ class OptimizationTests(unittest.TestCase):
             configs,_=r.grid_candidates(n,base)
             self.assertIn(r.key(base),[r.key(p) for p in configs])
 
+    def test_requested_and_actual_tree_aggregation_are_separate(self):
+        d=r.read("exp033_lightgbm_details.csv")
+        d=d[(d.condition=="c008")&d.fold.isin([1,2])].copy();d["tree_count"]=[3,4]
+        p=r.read("exp033_lightgbm_oof.csv");p=p[(p.condition=="c008")&p.fold.isin([1,2])]
+        _,_,summary=r.frames(d.to_dict("records"),p.to_dict("records"))
+        self.assertEqual(summary.iloc[0].n_estimators,100)
+        self.assertEqual(summary.iloc[0].total_actual_trees,7)
+        self.assertEqual(summary.iloc[0].mean_tree_count,3.5)
+
     def test_alias_rejected(self):
         r.check_aliases(r.original()["params"])
         for name,alias in r.ALIASES.items():
