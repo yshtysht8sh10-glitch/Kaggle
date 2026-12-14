@@ -56,9 +56,14 @@ def verify(number):
     protected = json.loads((output/"exp033_lightgbm_protection.json").read_text(encoding="utf-8"))
     # README/台帳は正規の追記のみ別途検査するため、ここではモデル等を検査。
     excluded = {"001_Titanic/README.md","001_Titanic/experiments.csv"}
+    # 今回の本人承認で再開処理・時間管理を変更したソースだけは保護対象外。
+    # Exp018など過去実験コード、元データ、既存モデルは引き続きSHA256照合する。
+    authorized_resume_sources={"001_Titanic/models/LightGBM/optimization_runner.py",
+                               "001_Titanic/models/LightGBM/test_optimization.py",
+                               "001_Titanic/models/LightGBM/verify_optimization.py"}
     root = output.parents[1]
     for relative,digest in protected["files"].items():
-        if relative not in excluded:
+        if relative.replace("\\","/") not in excluded | authorized_resume_sources:
             assert hashlib.sha256((root/relative).read_bytes()).hexdigest()==digest,relative
     assert subprocess.check_output(["git","show-ref","--tags"],text=True)==protected["tags"]
     report = dict(status="PASS",conditions=len(summary),folds_checked=len(checks),checks=checks,
