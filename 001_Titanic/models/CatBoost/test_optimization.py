@@ -37,5 +37,14 @@ class CatBoostPreparationTests(unittest.TestCase):
     def test_ranking_uses_unrounded_values_and_complexity(self):
         f=r.pd.DataFrame([dict(condition='a',mean_validation_accuracy=.85,total_nodes=20,std_validation_accuracy=.01,total_actual_trees=5,order=0),dict(condition='b',mean_validation_accuracy=.85,total_nodes=10,std_validation_accuracy=.02,total_actual_trees=5,order=1),dict(condition='c',mean_validation_accuracy=.85000000000001,total_nodes=30,std_validation_accuracy=.03,total_actual_trees=5,order=2)])
         self.assertEqual(r.rank(f).condition.tolist(),['c','b','a'])
+    def test_combination_scope_and_local_rounding(self):
+        from experiment_grid_search import numeric_conditions,categorical_conditions,local_conditions
+        base=r.json.loads((r.OUT/'exp044_catboost_selection.json').read_text(encoding='utf-8'))['best_config']
+        self.assertEqual(len(numeric_conditions(base)),48);self.assertIn(base,numeric_conditions(base))
+        self.assertEqual(len(categorical_conditions(base)),16)
+        c=r.baseline();c['params']['iterations']=50
+        local=local_conditions(c);self.assertEqual(len(local),15)
+        self.assertIn(38,[x['params']['iterations'] for x in local])
+        self.assertTrue(all(x['params']['iterations']>=1 for x in local))
 
 if __name__=='__main__':unittest.main()
