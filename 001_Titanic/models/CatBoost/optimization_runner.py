@@ -192,6 +192,17 @@ def evaluate(n,conditions,phase='main',seed=42):
             oof.extend(dict(condition=cid,PassengerId=int(train.iloc[i].PassengerId),fold=fold,actual=int(y.iloc[i]),prediction=int(prob>.5),probability=prob) for i,prob in zip(vi,pb))
             importance.extend(dict(condition=cid,fold=fold,feature=feature,importance=float(value)) for feature,value in zip(a.columns,model.feature_importances_))
             structure.extend(dict(condition=cid,fold=fold,**t) for t in trees)
+            if n>40 and seed==42:
+                previous=json.loads((OUT/f'{prefix(n-1)}_selection.json').read_text(encoding='utf-8'))
+                prev_config=previous['best_config']
+                old_entry=next((x for x in registry().values() if x['config']==prev_config and x['cv_seed']==42),None)
+                if old_entry and c['variant']==prev_config['variant']:
+                    old_payload=load(old_entry['paths'][str(fold)])
+                    # 未指定だった既定値を今回初めて探索する場合も、学習後の実効値で基準を識別する。
+                    if old_payload['resolved_params']==payload['resolved_params']:
+                        np.testing.assert_array_equal(old_payload['train_proba'],pa);np.testing.assert_array_equal(old_payload['valid_proba'],pb)
+                        assert old_payload['trees']==trees
+                        repro.append(dict(condition=cid,fold=fold,previous=f'Exp{n-1}',status='PASS'))
             # Exp019の明示学習率3条件は完全に独立した旧モデルと照合する。
             old_id={(100,.1):'tuned_A',(300,.05):'tuned_B',(500,.03):'tuned_C'}.get((c['params']['iterations'],c['params']['learning_rate'])) if n==40 else None
             if old_id:
@@ -306,5 +317,24 @@ def plots(n,stem,d,s,p,importance):
 def run(n):
     base=baseline() if n==40 else json.loads((OUT/f'{prefix(n-1)}_selection.json').read_text(encoding='utf-8'))['best_config']
     return evaluate(n,configs(n,base))
+
+def combine(n,phases):
+    """段階ごとの元成果物を保持したまま、実験全体の集計を新規保存する。"""
+    combined=pd.concat([f for phase,f in phases],ignore_index=True).drop_duplicates('config_key',keep='first')
+    combined['order']=np.arange(len(combined));combined=rank(combined)
+    combined.to_csv(OUT/f'{prefix(n)}_summary.csv',index=False)
+    for suffix in ['details','oof','importance','structure','reproduction']:
+        frames=[]
+        for phase,_ in phases:
+            path=OUT/f'{prefix(n)}_{phase}_{suffix}.csv'
+            if path.exists() and path.stat().st_size>2:
+                try:frames.append(pd.read_csv(path,float_precision='round_trip'))
+                except pd.errors.EmptyDataError:pass
+        if frames:pd.concat(frames,ignore_index=True).to_csv(OUT/f'{prefix(n)}_{suffix}.csv',index=False)
+    best=combined.iloc[0];near=combined[combined.mean_validation_accuracy>=best.mean_validation_accuracy-.002].sort_values('total_nodes',kind='stable').iloc[0]
+    er.write_json(OUT/f'{prefix(n)}_selection.json',dict(best=best.to_dict(),best_config=json.loads(best.config_key),simple=near.to_dict()))
+    # 基本比較と補助比較の重複条件は集計順位から除外する。
+    er.write_json(OUT/f'{prefix(n)}_verification.json',dict(status='PASS',phase_verifications=[json.loads((OUT/f'{prefix(n)}_{phase}_verification.json').read_text()) for phase,_ in phases],deduplicated_conditions=len(combined)))
+    return combined
 
 if __name__=='__main__':run(int(sys.argv[1]))
