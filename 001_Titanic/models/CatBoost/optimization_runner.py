@@ -131,7 +131,7 @@ def fit_fold(c,fold,seed,a,b,ya,yb,info,folder,cid):
         caught=[str(w.message) for w in ws]+stderr.getvalue().splitlines()
     s['fits']+=1;s['trees']+=model.tree_count_;s['seconds']+=perf_counter()-started
     s['events'].append(dict(condition=cid,fold=fold,seed=seed,fit_seconds=fit_seconds));save_state(s)
-    assert model.classes_.tolist()==[0,1] and model.tree_count_==p['iterations']
+    assert model.classes_.tolist()==[0,1] and model.tree_count_==p.get('iterations',1000)
     assert model.get_params()==p
     resolved=model.get_all_params();assert resolved['use_best_model']==False and resolved['task_type']=='CPU'
     for name in ['iterations','depth','l2_leaf_reg','random_strength','learning_rate','bootstrap_type','boosting_type','one_hot_max_size','subsample','bagging_temperature']:
