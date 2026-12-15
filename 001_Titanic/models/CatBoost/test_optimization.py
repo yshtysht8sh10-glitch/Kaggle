@@ -26,5 +26,16 @@ class CatBoostPreparationTests(unittest.TestCase):
         for p in [dict(bootstrap_type='Bayesian',subsample=.8),dict(bootstrap_type='No',bagging_temperature=1),dict(bootstrap_type='No',subsample=.8)]:
             c=r.baseline();c['params'].update(p)
             with self.assertRaises(AssertionError):r.parameters(c,[])
+    def test_median_and_target_are_training_only(self):
+        a=self.train.iloc[:20].copy();b=self.train.iloc[20:23].copy()
+        a['Age']=range(20);b['Age']=float('nan')
+        aa,bb,info=r.prepare(a,b,'H')
+        self.assertTrue(bb.Age.eq(9.5).all());self.assertNotIn('Survived',aa.columns)
+        changed=b.copy();changed['Survived']=1-changed.Survived
+        _,other,otherinfo=r.prepare(a,changed,'H')
+        self.assertTrue(bb.equals(other));self.assertEqual(info,otherinfo)
+    def test_ranking_uses_unrounded_values_and_complexity(self):
+        f=r.pd.DataFrame([dict(condition='a',mean_validation_accuracy=.85,total_nodes=20,std_validation_accuracy=.01,total_actual_trees=5,order=0),dict(condition='b',mean_validation_accuracy=.85,total_nodes=10,std_validation_accuracy=.02,total_actual_trees=5,order=1),dict(condition='c',mean_validation_accuracy=.85000000000001,total_nodes=30,std_validation_accuracy=.03,total_actual_trees=5,order=2)])
+        self.assertEqual(r.rank(f).condition.tolist(),['c','b','a'])
 
 if __name__=='__main__':unittest.main()

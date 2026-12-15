@@ -71,6 +71,8 @@ def prepare(a,b,variant='A'):
     return aa,bb,er.clean(info)
 
 def parameters(c,cats):
+    # configは特徴量構成を含む実験テンプレート。実際のcat_featuresは変換後の列から確定し、
+    # get_params/parameters.jsonへ全指定値として保存する。OHE条件Iでは空になる。
     p=dict(c['params']);p['cat_features']=cats
     assert p['thread_count']==1 and p['task_type']=='CPU' and p['random_seed']==42
     assert not p.get('use_best_model',False) and not p.get('early_stopping_rounds')
@@ -241,8 +243,10 @@ def evaluate(n,conditions,phase='main',seed=42):
     # fit予測以外の診断・I/Oも実測累計に含める（再利用した旧fit時間は加算しない）。
     s0=state();s0['seconds']+=max(0,perf_counter()-accounting_start);save_state(s0)
     er.write_json(OUT/f'{stem}_timing.json',dict(wall_seconds=elapsed,new_fits=newfits,batch=state(),note='CV execution wall time; existing fits reused without adding historical cost'))
+    quality_begin=perf_counter()
     verify(n,stem,conditions,phase,seed)
     plots(n,stem,d,s,p,pd.DataFrame(importance))
+    s0=state();s0['seconds']+=perf_counter()-quality_begin;save_state(s0)
     if phase=='main':diagnostics(n,stem,s,checkpoints)
     return s
 
@@ -269,7 +273,11 @@ def record(n,extra=''):
     assert not any(x['experiment_id'] in [f'Exp{n:03d}',f'{n:03d}'] for x in rows)
     limitation='同じ891件・固定CV反復探索による選択バイアスが残る。未知性能・統計的有意差を保証しない。採用Exp012/Public0.77751を維持。'
     notes=f"全{len(summary)}条件; SD={best['std_validation_accuracy']:.12f}; gap={best['accuracy_gap']:.12f}; OOF LogLoss={best['oof_log_loss']:.12f}; 全指定値/実効値/モデルJSON/OOF/前処理をローカル保存。{extra} {limitation}"
-    row=dict.fromkeys(fields,'');row.update(experiment_id=f'Exp{n:03d}',date='2026-12-15',experiment_name=f'CatBoost {FILES[n]}',model='CatBoostClassifier',parameters=best['config_key'],features='既存6特徴量; variant='+best['variant'],train_accuracy=f"{best['mean_train_accuracy']:.12f}",validation_accuracy=f"{best['mean_validation_accuracy']:.12f}",parent_experiment='Exp019' if n==40 else f'Exp{n-1:03d}',status='completed',notes=notes,git_commit=sha_code)
+    status='completed'
+    if n==46:
+        plan=json.loads((OUT/'exp046_time_plan.json').read_text(encoding='utf-8'))
+        if plan['skipped']:status='partially_completed';notes+=' 時間確保のため省略条件あり。exp046_time_plan.jsonを参照。指定全探索の完了とは扱わない。'
+    row=dict.fromkeys(fields,'');row.update(experiment_id=f'Exp{n:03d}',date='2026-12-15',experiment_name=f'CatBoost {FILES[n]}',model='CatBoostClassifier',parameters=best['config_key'],features='既存6特徴量; variant='+best['variant'],train_accuracy=f"{best['mean_train_accuracy']:.12f}",validation_accuracy=f"{best['mean_validation_accuracy']:.12f}",parent_experiment='Exp019' if n==40 else f'Exp{n-1:03d}',status=status,notes=notes,git_commit=sha_code)
     buf=io.StringIO();writer=csv.DictWriter(buf,fieldnames=fields,lineterminator='\n');writer.writerow(row)
     with path.open('a',encoding='utf-8',newline='') as f:f.write(('' if old.endswith('\n') else '\n')+buf.getvalue())
     assert list(csv.DictReader(io.StringIO(path.read_text(encoding='utf-8'))))[:-1]==rows
@@ -297,11 +305,23 @@ def verify(n,stem,conditions,phase,seed):
 def plots(n,stem,d,s,p,importance):
     """すべて同じ縦軸で比較。文字ラベルでカテゴリ条件と既存基準を識別する。"""
     ordered=s.sort_values('order');x=np.arange(len(ordered));labels=ordered.condition.tolist()
+    axis={41:'depth',42:'l2_leaf_reg',43:'random_strength'}.get(n,'Predefined condition')
+    if n in [41,42,43]:labels=[str(json.loads(k)['params'][axis]) for k in ordered.config_key]
+    if n==44:
+        labels=[]
+        for k in ordered.config_key:
+            p0=json.loads(k)['params'];labels.append(p0['bootstrap_type']+':'+str(p0.get('subsample',p0.get('bagging_temperature','none'))))
+        axis='Bootstrap type and active sampling parameter'
+    if n==45:
+        labels=[]
+        for k in ordered.config_key:
+            c=json.loads(k);p0=c['params'];labels.append(c['variant']+':'+str(p0.get('boosting_type','default'))+'/'+str(p0.get('one_hot_max_size','default')))
+        axis='Feature set: Boosting / one_hot_max_size'
     for suffix,cols in [('accuracy',['mean_train_accuracy','mean_validation_accuracy']),('sd',['std_validation_accuracy']),('gap',['accuracy_gap'])]:
         fig,ax=plt.subplots(figsize=(max(8,len(s)*.18),4))
         for col in cols:ax.plot(x,ordered[col],marker='.',label=col)
         if suffix=='accuracy':ax.axhline(.848465,color='gray',ls='--',label='RF Exp012');ax.set_ylim(.5,1)
-        ax.set_xticks(x,labels,rotation=90,fontsize=6);ax.set(xlabel='Predefined condition',ylabel='Accuracy / fraction',title=f'Exp{n} {suffix}');ax.legend();fig.tight_layout();fig.savefig(OUT/f'{stem}_{suffix}.png',dpi=140);plt.close(fig)
+        ax.set_xticks(x,labels,rotation=90,fontsize=6);ax.set(xlabel=axis,ylabel='Accuracy / fraction',title=f'Exp{n} {suffix}');ax.legend();fig.tight_layout();fig.savefig(OUT/f'{stem}_{suffix}.png',dpi=140);plt.close(fig)
     for suffix,col in [('complexity','total_nodes'),('size','mean_model_bytes'),('cost','mean_fit_seconds')]:
         fig,ax=plt.subplots();ax.scatter(s[col],s.mean_validation_accuracy);ax.set(xlabel=col,ylabel='CV Accuracy',title=f'Exp{n} {suffix}');fig.tight_layout();fig.savefig(OUT/f'{stem}_{suffix}.png');plt.close(fig)
     top=s.iloc[0].condition;imp=importance[importance.condition==top].groupby('feature').importance.agg(['mean','std'])
