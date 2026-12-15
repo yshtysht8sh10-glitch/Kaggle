@@ -5,12 +5,27 @@ import pandas as pd
 from sklearn.model_selection import StratifiedKFold
 import optimization_runner as r
 
+def seal_existing():
+    """主実験の独立検証済みモデルをハッシュで固定し、不要な再予測を繰り返さない。"""
+    path=r.OUT/'exp046_verified_model_hashes.json';assert not path.exists()
+    checked=json.loads((r.OUT/'exp046_independent_verification.json').read_text(encoding='utf-8'));assert checked['status']=='PASS'
+    hashes={}
+    for item in checked['checks']:
+        p=r.Path(item['path']);hashes[str(p)]={str(f):r.sha(f) for f in [p,p.with_suffix('.json')]}
+    r.er.write_json(path,hashes)
+
 def verify():
     train,y,_=r.er.data();checks=[]
+    seal=r.OUT/'exp046_verified_model_hashes.json'
+    verified=json.loads(seal.read_text(encoding='utf-8')) if seal.exists() else {}
     for entry in r.registry().values():
         c=entry['config'];seed=entry['cv_seed'];splits=StratifiedKFold(n_splits=5,shuffle=True,random_state=seed).split(train,y)
         for fold,(ti,vi) in enumerate(splits,1):
             path=entry['paths'][str(fold)];payload=r.load(path);model=payload['model']
+            if path in verified:
+                for f,digest in verified[path].items():assert r.sha(f)==digest,f
+                checks.append(dict(condition=entry['condition'],cv_seed=seed,fold=fold,path=path,status='PASS',previous_independent_verification_reused=True))
+                continue
             a,b,info=r.prepare(train.iloc[ti],train.iloc[vi],c['variant'])
             assert payload['signature']['preprocessing']==info
             assert payload['params']==model.get_params()==r.parameters(c,info['cat_features'])

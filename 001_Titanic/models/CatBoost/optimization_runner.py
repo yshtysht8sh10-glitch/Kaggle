@@ -236,7 +236,8 @@ def evaluate(n,conditions,phase='main',seed=42):
     s=rank(s)
     stem=f'{prefix(n)}' if phase=='main' else f'{prefix(n)}_{phase}'
     for suffix,frame in [('details',d),('oof',p),('summary',s),('importance',pd.DataFrame(importance)),('structure',pd.DataFrame(structure)),('reproduction',pd.DataFrame(repro))]:frame.to_csv(OUT/f'{stem}_{suffix}.csv',index=False)
-    er.write_json(OUT/f'{stem}_parameters.json',dict(environment=er.environment(),by_fold=settings))
+    env=er.environment();env['timing']='fit only; original predict_seconds is train+validation predict_proba combined. validation-only remeasurement is in exp046_validation_inference_timings.csv; loading/preprocessing excluded.'
+    er.write_json(OUT/f'{stem}_parameters.json',dict(environment=env,by_fold=settings))
     best=s.iloc[0];near=s[s.mean_validation_accuracy>=best.mean_validation_accuracy-.002].sort_values('total_nodes',kind='stable').iloc[0]
     er.write_json(OUT/f'{stem}_selection.json',dict(best=best.to_dict(),best_config=json.loads(best.config_key),simple=near.to_dict()))
     elapsed=perf_counter()-started
