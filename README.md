@@ -8,7 +8,7 @@ Python・pandas・scikit-learnを使い、データの前処理、モデル学�
 |---|---|---|---:|
 | [Titanic](https://www.kaggle.com/competitions/titanic) | 生存予測 | DecisionTreeClassifier | 0.72488 |
 
-実行方法と結果は[001_Titanic/README.md](001_Titanic/README.md)を参照してください。
+Titanicの最終採用は **Exp012 RandomForest（Public Score 0.77751）** です。[再現手順](001_Titanic/README.md)と[全52実験の総括](001_Titanic/TITANIC_REVIEW.md)を参照してください。
 
 ## 構成
 
@@ -24,6 +24,8 @@ kaggle/
     ├── models/DecisionTree/
     │   ├── main.py
     │   └── visualize_tree.py
+    ├── models/RandomForest/  # 採用モデルと設定
+    ├── TITANIC_REVIEW.md
     ├── experiments.csv
     ├── requirements.txt
     └── README.md
