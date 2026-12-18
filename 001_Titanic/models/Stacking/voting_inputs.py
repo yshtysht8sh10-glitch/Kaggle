@@ -132,3 +132,7 @@ def prepare_inputs():
     er.write_json(OUT / "exp047_voting_sources.json", dict(definitions=definitions, sources=sources,
                   reused_candidate_seed_blocks=72, generated_blocks=8, new_fits=len(audit), fits=audit,
                   wall_seconds=perf_counter()-start, classes=[0, 1], baseline_cv=[cv(matrix[1, :891]), cv(old_p)]))
+
+
+if __name__ == "__main__":
+    prepare_inputs()
