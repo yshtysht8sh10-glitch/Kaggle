@@ -4262,3 +4262,10 @@ Exp046はカテゴリ8条件を省略したためpartially_completed。CV最高�
 最良構成は `DT+GB_B+XGB_B+LGB_A`、正規化重みは `[0.25, 0.25, 0.25, 0.25]`。seed42=0.859688657335, 5シード平均=0.844208147637, seed SD=0.010342304512, 統合OOF LogLoss=0.415265488830, 探索件数=1583, 実測=1.739秒。同じ891件の既存OOFを探索・重み学習・採点に使用。独立評価はExp051。
 
 実装SHA `bf568ebb4ff6dab68f03401d75287d03640d00b0`。実行は `.venv/Scripts/python.exe models/Stacking/voting_search.py 48`。詳細は `analysis/exp048_voting_*`。計測記録は `{"reused": 57, "new_evaluations": 1526, "conditions": 1583, "seconds": 1.7392866000300273}`。
+
+
+## Exp049 Soft Voting（2026-12-18）
+
+最良構成は `DT+RF+GB_A+XGB_A+LGB_A+CB_A`、正規化重みは `[0.13333333333333333, 0.2, 0.26666666666666666, 0.06666666666666667, 0.2, 0.13333333333333333]`。seed42=0.854070679807, 5シード平均=0.846226853305, seed SD=0.006418766765, 統合OOF LogLoss=0.410682861258, 探索件数=157650, 実測=71.013秒。同じ891件の既存OOFを探索・重み学習・採点に使用。独立評価はExp051。
+
+実装SHA `bf568ebb4ff6dab68f03401d75287d03640d00b0`。実行は `.venv/Scripts/python.exe models/Stacking/voting_search.py 49`。詳細は `analysis/exp049_voting_*`。計測記録は `{"raw_count": 158750, "proportional_duplicates": 1100, "conditions": 157650, "seconds": 71.01285369996913}`。
