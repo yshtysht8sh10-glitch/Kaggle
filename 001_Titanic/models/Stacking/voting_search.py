@@ -37,6 +37,7 @@ class Evaluation:
                                          for i in range(5)]) for s in range(5) for f in range(1, 6)], axis=1)
         self.fold_masks = masks.astype(float)
         self.fold_sizes = masks.sum(axis=0)
+        self.fold_scale = int(np.lcm.reduce(self.fold_sizes))
 
     def components(self, names):
         return self.matrix[[NAMES.index(name) for name in names]]
@@ -56,8 +57,14 @@ class Evaluation:
         prediction = probabilities > .5
         correct = prediction == self.truth
         # 先に整数件数を加算し、加算順による同点の崩れを避ける。
-        fold = ((correct @ self.fold_masks) / self.fold_sizes).reshape(-1, 5, 5)
-        seed = fold.mean(axis=2)
+        counts = (correct @ self.fold_masks).astype(np.int64)
+        fold = (counts / self.fold_sizes).reshape(-1, 5, 5)
+        scaled = (counts * (self.fold_scale // self.fold_sizes)).reshape(-1, 5, 5).sum(axis=2)
+        denominator = 5*self.fold_scale
+        totals = scaled.sum(axis=1)
+        seed = scaled / denominator
+        # 整数の分散分子を使い、Foldやseedの並びで同率条件の順序が変わらないようにする。
+        spread = 5*(scaled**2).sum(axis=1)-totals**2
         p = np.clip(probabilities, np.finfo(float).eps, 1-np.finfo(float).eps)
         loss = -np.where(self.truth, np.log(p), np.log1p(-p)).mean(axis=1)
         tp = (prediction & self.truth).sum(axis=1)
@@ -65,7 +72,8 @@ class Evaluation:
         npos = self.truth.sum()
         ranks = rankdata(probabilities, method="average", axis=1)
         auc = (ranks[:, self.truth].sum(axis=1)-npos*(npos+1)/2)/(npos*(len(self.truth)-npos))
-        return dict(cv_accuracy=seed[:, 0], mean_accuracy=seed.mean(axis=1), seed_sd=seed.std(axis=1),
+        return dict(cv_accuracy=seed[:, 0], mean_accuracy=totals/(5*denominator),
+                    seed_sd=np.sqrt(spread)/(5*denominator),
                     fold_sd=fold[:, 0].std(axis=1), all_fold_sd=fold.reshape(-1, 25).std(axis=1),
                     min_accuracy=seed.min(axis=1), max_accuracy=seed.max(axis=1), log_loss=loss,
                     roc_auc=auc, precision=tp/np.maximum(pred_pos, 1), recall=tp/npos,
