@@ -4327,3 +4327,10 @@ Exp049の整数重み最良構成とExp050のLogLoss最小構成を全891件で�
 モデルサイズは各pickle protocol 5無圧縮モデルの合算。学習時間は構成内の個別学習時間の合計、Exp012は保存済みExp020内の同一予測RFの参考値。旧モデルの推論は保存モデルから再計測した。Exp012比でExp049は10件、Exp050は14件、Exp049とExp050は10件異なる。テスト正解は未知。
 
 既存venvで `python 001_Titanic/models/Stacking/final_submission.py` を実行できる。既存提出・分析ファイルがある状態ではfit前に停止する。提出先は `submissions/exp049.csv` と `submissions/exp050.csv`。全設定、確率、6組の比較、検証記録とモデルは `analysis/exp052_final_submission/` に保存。Kaggleスコアは本人による手動提出後に記録する。実装SHA `f981874ef9b3fb12d39db516dcddbf198bbb0449`。
+
+
+## Titanic 最終結果（2026-12-18）
+
+本人がExp052で準備した2ファイルを手動提出し、両方のCompleteを確認しました。Exp049の整数重みモデルは **0.76794**、Exp050のLogLoss最小モデルは **0.76315** です。9提出中の最高Public Score **0.77751** を記録した **Exp012 RandomForest**（100本、深さ7、葉最小1、分岐候補6、random_state=42）を最終採用します。
+
+[Titanic総括](TITANIC_REVIEW.md)に全52実験、全提出スコア、確認済みの学習回数と時間、Nested CV、次回への方針、ブランチ整理案を掲載しました。
